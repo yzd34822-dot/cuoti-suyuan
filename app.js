@@ -4,6 +4,8 @@
   const D = window.CUOTI || { concepts: [], questions: [], grades: [] };
   const byId = {}; D.concepts.forEach(c => byId[c.id] = c);
   const qById = {}; D.questions.forEach(q => qById[q.id] = q);
+  const genQStore = [];
+  try { (JSON.parse(localStorage.getItem('cuoti.genq') || '[]') || []).forEach(q => { if (q && q.id) { genQStore.push(q); qById[q.id] = q; } }); } catch (e) {}
   const GRADE_NAMES = ['七上', '七下', '八上', '八下', '九上', '九下'];
   const GCODES = { '七上': 'g7a', '七下': 'g7b', '八上': 'g8a', '八下': 'g8b', '九上': 'g9a', '九下': 'g9b' };
   const KEY = 'cuoti.v2';
@@ -51,10 +53,13 @@ async function askAI(system, user, maxTokens) {
   return llmChat(system, user, 'glm-4-flash', maxTokens);
 }
 async function llmChat(system, user, model, maxTokens) {
-  const r = await fetch(AI_API, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: model || 'glm-4-flash', messages: [{ role: 'system', content: system }, { role: 'user', content: user }], temperature: 0.2, max_tokens: maxTokens || 1600 }),
-    // 超时交给外层
-  });
+  const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 30000);
+  let r;
+  try {
+    r = await fetch(AI_API, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: model || 'glm-4-flash', messages: [{ role: 'system', content: system }, { role: 'user', content: user }], temperature: 0.2, max_tokens: maxTokens || 1600 }),
+      signal: ctl.signal });
+  } finally { clearTimeout(tm); }
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const d = await r.json();
   const msg = d && d.choices && d.choices[0] && d.choices[0].message;
@@ -285,6 +290,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
             <button class="btn ghost" id="btn-next">直接下一题</button>
             <button class="btn primary" id="btn-analyze">分析我的思路</button>
           </div>
+          <button class="btn ghost block" id="btn-gen-similar" style="margin-top:8px" ${session.genBusy ? 'disabled' : ''}>${session.genBusy ? 'AI 正在出题并复核…' : '✨ 不分析了，让 AI 出一道同类题'}</button>
         </div>`;
     } else if (session.state === 'loading') {
       const head = userAns ? `✗ 答错了 · 正确答案是 ${esc(q.answer)}` : `没关系 · 正确答案是 ${esc(q.answer)}`;
@@ -292,7 +298,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         <div class="loading"><span class="dotsp"><i></i><i></i><i></i></span> AI 正在读你的思路，顺着概念图往上找卡点…</div>`;
     } else if (session.state === 'diagnosed') {
       html += renderDiag(q, session.diag);
-      html += `<div class="q-actions" style="margin-top:14px">
+      html += `<button class="btn ghost block" id="btn-gen-similar" style="margin-top:12px" ${session.genBusy ? 'disabled' : ''}>${session.genBusy ? 'AI 正在出题并复核…' : '✨ 让 AI 出一道同类题'}</button>
+        <div class="q-actions" style="margin-top:10px">
         <button class="btn ghost" id="btn-next-concept">再来一题（同概念）</button>
         <button class="btn primary" id="btn-next">${isLast ? '看本次结果' : '下一题'}</button>
       </div>`;
@@ -317,6 +324,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const dunno = $('#btn-dunno'); if (dunno) dunno.addEventListener('click', () => { session.selected = null; session.fillText = ''; session.wrong = true; submitAnswer(); });
     const next = $('#btn-next'); if (next) next.addEventListener('click', goNext);
     const nextC = $('#btn-next-concept'); if (nextC) nextC.addEventListener('click', nextSameConcept);
+    const genBtns = main.querySelectorAll('#btn-gen-similar'); genBtns.forEach(b => b.addEventListener('click', genSimilarQuestion));
     const analyzeBtn = $('#btn-analyze'); if (analyzeBtn) analyzeBtn.addEventListener('click', () => {
       session.reasoning = ($('#reasoning').value || '').trim();
       if (!session.reasoning) { toast('先写一句你的想法，或直接下一题'); return; }
@@ -452,6 +460,61 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       ${d.fallback ? `<div class="ai-note">AI 分诊离线，已按概念权重给出估计</div>` : ''}
     </div>`;
     return html;
+  }
+
+  const GEN_SYS = '你是初中数学出题老师。根据学生做错的原题，出一道同类型、同知识点、难度相近的新题（换数字或情境，不能照抄原题）。要求：题目数学上严格正确、答案唯一；数学符号用 Unicode（² ³ √ ≤ ≥ ≠ π ° ∠ △ ∽ × ÷），禁止 LaTeX 和反斜杠。只输出 JSON。';
+  const VERIFY_Q_SYS = '你是严谨的初中数学审题老师。请独立重新推导题目，检查题干是否成立、答案是否唯一正确。只输出 JSON：{"ok":true/false,"answer":"最终正确答案（选择题填字母，填空填答案）","reason":"不对时一句话说明"}。';
+
+  function validateGen(g, q) {
+    if (!g || !g.stem || String(g.stem).trim().length < 6) return null;
+    const type = g.type === 'fill' ? 'fill' : 'choice';
+    const out = { type, stem: String(g.stem).trim(), explain: String(g.explain || '').trim(), difficulty: Math.min(3, Math.max(1, parseInt(g.difficulty) || q.difficulty || 2)), concepts: Object.assign({}, q.concepts) };
+    if (type === 'fill') {
+      const ans = String(g.answer || '').trim(); if (!ans) return null;
+      out.answer = ans; out.options = [];
+      out.answerAlt = Array.isArray(g.answerAlt) ? g.answerAlt.map(x => String(x).trim()).filter(Boolean).slice(0, 4) : [];
+      if (!out.answerAlt.length) out.answerAlt = [ans];
+    } else {
+      const opts = (Array.isArray(g.options) ? g.options : []).map(o => String(o).replace(/^\s*[A-D][\.、:：)）\s]+/, '').trim());
+      const ans = String(g.answer || '').trim().toUpperCase()[0];
+      if (opts.length !== 4 || opts.some(o => !o) || !'ABCD'.includes(ans)) return null;
+      out.options = opts; out.answer = ans; out.answerAlt = [];
+    }
+    return out;
+  }
+
+  async function genSimilarQuestion() {
+    const q = curQ(); if (!q || session.genBusy) return;
+    session.genBusy = true; renderQuiz();
+    const sys = GEN_SYS;
+    const cnames = Object.keys(q.concepts || {}).map(id => byId[id] && byId[id].name).filter(Boolean).join('、');
+    const opTxt = q.type === 'fill' ? '' : ('选项：' + (q.options || []).map((o, i) => 'ABCD'[i] + '. ' + o).join('  /  ') + '\n');
+    const user = `原题（${q.type === 'fill' ? '填空题' : '选择题'}，${q.grade}，难度 ${q.difficulty || 2}）：${q.stem}\n${opTxt}原题正确答案：${q.answer}\n知识点：${cnames}${q.explain ? '\n原题解析：' + q.explain : ''}\n\n请出一道同类型（${q.type === 'fill' ? '填空' : '选择'}）、同知识点、难度相近的新题。只输出 JSON：{"type":"${q.type === 'fill' ? 'fill' : 'choice'}","stem":"","options":["","","",""],"answer":"${q.type === 'fill' ? '填空答案' : 'A/B/C/D'}","answerAlt":["等价写法"],"explain":"2-3句解析","difficulty":${q.difficulty || 2}}`;
+    let newQ = null;
+    for (let attempt = 0; attempt < 2 && !newQ; attempt++) {
+      try {
+        const g = await askAI(sys, user, 900);
+        const cand = validateGen(g, q);
+        if (!cand) continue;
+        const vMsg = `题目：${cand.stem}\n${cand.type === 'fill' ? '（填空题）' : '选项：' + cand.options.map((o, i) => 'ABCD'[i] + '. ' + o).join('  /  ') + '\n'}给出的答案：${cand.answer}\n解析：${cand.explain}\n\n请独立推导检查这道题。`;
+        let v;
+        if (dsEnabled()) { try { v = await llmChat(VERIFY_Q_SYS, vMsg, 'glm-4-flash', 700); } catch (e) { v = await dsChat(VERIFY_Q_SYS, vMsg, 700); } }
+        else { v = await llmChat(VERIFY_Q_SYS, vMsg, 'glm-4-flash', 700); }
+        const vOk = v && (v.ok === true || String(v.ok).toLowerCase() === 'true');
+        const vAns = v && String(v.answer || '').trim().toUpperCase();
+        const same = vAns && vAns === String(cand.answer || '').trim().toUpperCase();
+        if (vOk || same) newQ = cand;
+      } catch (e) { console.warn('gen similar failed', e); }
+    }
+    session.genBusy = false;
+    if (!newQ) { toast('AI 出的题没通过复核，稍后再试'); renderQuiz(); return; }
+    newQ.id = 'gen_' + Date.now();
+    newQ.grade = q.grade; newQ.chapter = q.chapter; newQ.prefix = q.prefix || '';
+    qById[newQ.id] = newQ; genQStore.push(newQ);
+    try { localStorage.setItem('cuoti.genq', JSON.stringify(genQStore.slice(-60))); } catch (e) {}
+    session.list.splice(session.idx + 1, 0, newQ);
+    session.idx++; session.state = 'answering'; session.selected = null; session.fillText = ''; session.wrong = false; session.diag = null; session.reasoning = ''; session.recIdx = null;
+    window.scrollTo({ top: 0 }); renderQuiz(); toast('AI 出了一道同类题，做完会自动核对');
   }
 
   function nextSameConcept() {
