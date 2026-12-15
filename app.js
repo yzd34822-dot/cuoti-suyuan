@@ -470,7 +470,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         <button class="link-btn" id="btn-open-think">${session.thinkOpen ? '收起思路输入' : '✍️ 我想说说我的思路，帮我找卡点 →'}</button>`;
       }
       const pcid = primaryConcept(q); const pc = pcid && byId[pcid];
-      if (pc) html += `<button class="btn primary block" data-lecture-cid="${pcid}" style="margin-top:10px">🎬 听「${esc(pc.name)}」整节网课课件（推荐）</button>`;
+      if (pc) html += `<button class="btn primary block" data-lecture-cid="${pcid}" style="margin-top:10px">🎬 听「${esc(pc.name)}」整节网课${(window.CUOTI_LECTURE_META || {})[pcid] ? ' · 固定课件 约 ' + (window.CUOTI_LECTURE_META || {})[pcid].minutes + ' 分钟' : '（固定课件）'}</button>`;
       if (session.thinkOpen) {
         html += `<div class="think">
           <h3>你是怎么想的？</h3>
@@ -1029,7 +1029,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
           <span class="c-dot ${cls}"></span>
           <span class="c-name">${esc(c.name)}</span>
           <span class="lab-tag ${bd === '3D' ? 'three' : 'two'}">${bd}</span>
-          <span class="c-ref">${esc(c.ref || '')}</span>
+          <span class="c-ref">${esc(c.ref || '')}${(window.CUOTI_LECTURE_META || {})[c.id] ? ' · 🎬' + (window.CUOTI_LECTURE_META || {})[c.id].minutes + '分' : ''}</span>
         </button>`;
       });
       html += `</div>`;
@@ -1056,7 +1056,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         html += `<button class="concept-row ${cls === 'stuck' ? 'stuck' : ''}" data-cid="${c.id}">
           <span class="c-dot ${cls}"></span>
           <span class="c-name">${esc(c.name)}</span>
-          <span class="c-ref">${esc(c.ref || '')}</span>
+          <span class="c-ref">${esc(c.ref || '')}${(window.CUOTI_LECTURE_META || {})[c.id] ? ' · 🎬约' + (window.CUOTI_LECTURE_META || {})[c.id].minutes + '分' : ''}</span>
         </button>`;
       });
       html += `</div>`;
@@ -1268,7 +1268,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         <button class="btn ghost" id="cp-map">看全部知识点</button>
         <button class="btn primary" id="cp-practice">只练这个概念</button>
       </div>
-      <button class="btn primary block" id="cp-lecture" style="margin-top:10px">🎬 先听这一节互动课件（讲整个知识点）</button>`;
+      <button class="btn primary block" id="cp-lecture" style="margin-top:10px">🎬 先听这一课${(window.CUOTI_LECTURE_META || {})[c.id] ? ' · 约 ' + (window.CUOTI_LECTURE_META || {})[c.id].minutes + ' 分钟' : ''}（固定课件）</button>`;
     main.innerHTML = html;
     window.scrollTo({ top: 0 });
     const host = $('#lab-host');
@@ -1548,7 +1548,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   function addExploreSlide(slides, c) {
     const inf = labSlideInfo(c);
     if (!inf || slides.some(s => s.layout === 'explore')) return slides;
-    const slide = { kind: 'slide', layout: 'explore', tag: '探究器', title: '动手试一试', lead: inf.hint || '拖动参数，观察图形和数值怎么变化。', lines: [inf.hint || ''], formula: '', cards: [], steps: [], left: null, right: null };
+    const slide = { kind: 'slide', layout: 'explore', tag: '探究器', title: '动手试一试', lead: inf.hint || '拖动参数，观察图形和数值怎么变化。', lines: [inf.hint || ''], formula: '', cards: [], steps: [], left: null, right: null, narration: '' };
     const pos = slides.findIndex(s => s.kind === 'quiz');
     const at = pos < 0 ? Math.min(slides.length, 4) : Math.min(pos, 5);
     const out = slides.slice(); out.splice(at, 0, slide); return out;
@@ -1565,7 +1565,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         const opts = (Array.isArray(raw.options) ? raw.options : []).map(o => str(o).replace(/^\s*[A-D][\.、:：)）\s]+/, '')).filter(Boolean);
         const ans = str(raw.answer).toUpperCase()[0];
         if (q.length < 4 || opts.length !== 4 || !'ABCD'.includes(ans)) return;
-        slides.push({ kind: 'quiz', tag: str(raw.tag || '随堂练').slice(0, 12), title: str(raw.title || '随堂练').slice(0, 60), question: q, options: opts, answer: ans, explain: str(raw.explain) });
+        slides.push({ kind: 'quiz', tag: str(raw.tag || '随堂练').slice(0, 12), title: str(raw.title || '随堂练').slice(0, 60), question: q, options: opts, answer: ans, explain: str(raw.explain), narration: str(raw.narration || raw.script) });
         return;
       }
       const lines = (Array.isArray(raw.lines) ? raw.lines : []).map(x => str(x)).filter(Boolean).slice(0, 5);
@@ -1590,7 +1590,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         right = right || { title: '右边', body: lines[1] || lines[0] || '' };
       }
       if (!str(raw.title) && !lines.length && !cards.length && !steps.length && !str(raw.formula) && !left) return;
-      slides.push({ kind: 'slide', layout, tag: str(raw.tag || '讲解').slice(0, 12), title: str(raw.title).slice(0, 80), lead: str(raw.lead || raw.intro || raw.subtitle), lines, formula: str(raw.formula), cards, steps, left, right });
+      slides.push({ kind: 'slide', layout, tag: str(raw.tag || '讲解').slice(0, 12), title: str(raw.title).slice(0, 80), lead: str(raw.lead || raw.intro || raw.subtitle), lines, formula: str(raw.formula), cards, steps, left, right, narration: str(raw.narration || raw.script) });
     });
     if (slides.length < 3) return null;
     return { title: str(d.title || c.name || '知识点课件').slice(0, 60), slides: addExploreSlide(slides.slice(0, 16), c) };
@@ -1626,6 +1626,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   }
   function lectureText(s) {
     if (!s) return '';
+    if (s.narration && String(s.narration).trim()) return String(s.narration);
     if (s.kind === 'quiz') {
       const opts = (s.options || []).map((o, i) => 'ABCD'[i] + '，' + o).join('。');
       return '随堂练。' + (s.question || '') + '。' + opts + '。';
@@ -1643,35 +1644,68 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     if (s.formula) parts.push('式子：' + s.formula + '。');
     return parts.join('');
   }
-  function openLecture(cid) {
+  const lecBooksLoaded = {};
+  function lectureMeta(cid) { try { return (window.CUOTI_LECTURE_META || {})[cid] || null; } catch (e) { return null; } }
+  function loadLectureBook(prefix) {
+    if (lecBooksLoaded[prefix]) return Promise.resolve();
+    return new Promise(resolve => {
+      const sc = document.createElement('script');
+      sc.src = 'lectures_' + prefix + '.js?v=37';
+      sc.onload = () => { lecBooksLoaded[prefix] = true; resolve(); };
+      sc.onerror = () => { lecBooksLoaded[prefix] = true; resolve(); };
+      document.head.appendChild(sc);
+    });
+  }
+  async function openLecture(cid) {
     const c = byId[cid]; if (!c) return;
     stopTTS();
     const cache = lecCache()[cid];
     const from = view;
-    lecture = { cid, from, title: (cache && cache.title) || c.name, slides: cache ? cache.slides : [], source: cache && cache.source, idx: 0, loading: !cache, error: '', answers: {}, auto: true, speaking: false, askDraft: '', followups: [], askBusy: false };
+    lecture = { cid, from, title: (cache && cache.title) || c.name, slides: cache ? cache.slides : [], source: cache && cache.source, idx: 0, loading: true, error: '', answers: {}, auto: true, speaking: false, askDraft: '', followups: [], askBusy: false };
     view = 'lecture'; nav('lecture');
     tryFullLandscape();
-    if (cache) { setTimeout(() => { if (lecture && lecture.cid === cid && ttsOn) lecturePlay(); }, 200); return; }
-    (async () => {
-      let lec = null, source = 'ai';
-      try {
-        const msg = `知识点：${c.name}\n年级/章节：${c.ref || c.grade || ''}\n概念说明：${c.desc || ''}\n请围绕这个知识点设计一整套有版式的互动网课课件（含随堂练习），输出 JSON。`;
-        const d = await askLesson(LECTURE_SYS, msg);
-        lec = cleanLecture(d, c);
-        if (!lec) throw new Error('返回的课件格式不对');
-      } catch (e) {
-        console.warn('AI 课件生成失败，用题库整理本地课件', e);
-        lec = localLecture(c); source = 'local';
+    // 1) 预置课件（静态数据，按册懒加载，秒开、不调用模型）
+    await loadLectureBook(cid.split('_')[0]);
+    if (!lecture || lecture.cid !== cid || view !== 'lecture') return;
+    const pre = (window.CUOTI_LECTURES || {})[cid];
+    if (pre && Array.isArray(pre.slides)) {
+      const lec = cleanLecture(pre, c);
+      if (lec) {
+        lecture.title = lec.title; lecture.slides = lec.slides; lecture.source = 'prebuilt'; lecture.loading = false;
+        renderLecture();
+        if (ttsOn) lecturePlay();
+        return;
       }
-      if (!lecture || lecture.cid !== cid) return;
-      if (!lec || !lec.slides || lec.slides.length < 2) {
-        lecture.loading = false; lecture.error = '没有生成出可用的课件，请稍后再试'; renderLecture(); return;
+    }
+    // 2) 本地缓存
+    if (cache && cache.slides && cache.slides.length) {
+      const lec = cleanLecture({ title: cache.title, slides: cache.slides }, c);
+      if (lec) {
+        lecture.title = lec.title; lecture.slides = lec.slides; lecture.source = cache.source || 'ai'; lecture.loading = false;
+        renderLecture();
+        if (ttsOn) lecturePlay();
+        return;
       }
-      lecture.title = lec.title; lecture.slides = lec.slides; lecture.loading = false; lecture.source = source;
-      saveLecCache(cid, lec.title, lec.slides, source);
-      renderLecture();
-      if (ttsOn) lecturePlay();
-    })();
+    }
+    // 3) 没有预置课件：Pro 用 DeepSeek 现场生成；失败或大众版用本地题库整理
+    let lec = null, source = 'ai';
+    try {
+      const msg = `知识点：${c.name}\n年级/章节：${c.ref || c.grade || ''}\n概念说明：${c.desc || ''}\n请围绕这个知识点设计一整套有版式的互动网课课件（含随堂练习），输出 JSON。`;
+      const d = await askLesson(LECTURE_SYS, msg);
+      lec = cleanLecture(d, c);
+      if (!lec) throw new Error('返回的课件格式不对');
+    } catch (e) {
+      console.warn('AI 课件生成失败，用题库整理本地课件', e);
+      lec = localLecture(c); source = 'local';
+    }
+    if (!lecture || lecture.cid !== cid || view !== 'lecture') return;
+    if (!lec || !lec.slides || lec.slides.length < 2) {
+      lecture.loading = false; lecture.error = '没有生成出可用的课件，请稍后再试'; renderLecture(); return;
+    }
+    lecture.title = lec.title; lecture.slides = lec.slides; lecture.loading = false; lecture.source = source;
+    saveLecCache(cid, lec.title, lec.slides, source);
+    renderLecture();
+    if (ttsOn) lecturePlay();
   }
   function lecturePlay() {
     if (!lecture || view !== 'lecture' || !lecture.slides || !lecture.slides.length) return;
@@ -1881,7 +1915,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         <div class="cr-progress"><i style="width:${((idx + 1) / slides.length * 100).toFixed(1)}%"></i></div>
       </div>
       <aside class="cr-side ${sideOpen ? '' : 'closed'}">
-        <div class="cr-side-head"><b>课件目录</b><span>${slides.length} 页</span></div>
+        <div class="cr-side-head"><b>${esc(lecture.title || c.name)}</b><span>${slides.length} 页${lectureMeta(lecture.cid) ? ' · 约 ' + lectureMeta(lecture.cid).minutes + ' 分钟' : ''}</span></div>
         <label class="cr-auto"><input type="checkbox" id="lec-auto" ${lecture.auto ? 'checked' : ''}> 读完自动下一页</label>
         <div class="cr-thumbs">${slides.map((x, i) => `<button class="cr-thumb ${i === idx ? 'on' : ''}" data-lec-go="${i}">
           <span class="cr-thumb-top"><span class="cr-thumb-num">${i + 1}</span><span class="cr-thumb-tag">${esc(x.kind === 'quiz' ? (x.tag || '随堂练') : (x.tag || ''))}</span></span>
@@ -2015,7 +2049,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="section-title"><h2>更新</h2><span>内容自动更新，不用重装</span></div>
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">检查更新 / 强制刷新</button>
-        <div class="small muted" style="margin-top:8px">点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v36</div>
+        <div class="small muted" style="margin-top:8px">点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v37</div>
       </div>
       <div style="margin:16px 0 8px"><button class="btn ghost block" id="btn-clear">清空我的记录</button></div>`;
     main.innerHTML = html;
