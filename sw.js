@@ -1,4 +1,4 @@
-const CACHE = 'cuoti-v18';
+const CACHE = 'cuoti-v19';
 const CORE = ['./', './index.html', './app.css', './app.js', './data.js', './labs.js', './solid3d.bundle.js', './manifest.webmanifest', './icon.svg'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
