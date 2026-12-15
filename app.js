@@ -55,12 +55,13 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     view = v; sheetOpen = false; $('#sheet').classList.add('hidden');
     mapActive = false; if (mapRaf) { cancelAnimationFrame(mapRaf); mapRaf = 0; }
     document.querySelectorAll('#tabbar button').forEach(b => {
-      b.classList.toggle('on', b.dataset.nav === v || (v === 'quiz' && b.dataset.nav === 'home') || (v === 'concept' && b.dataset.nav === 'map'));
+      b.classList.toggle('on', b.dataset.nav === v || (v === 'quiz' && b.dataset.nav === 'home') || (v === 'photo' && b.dataset.nav === 'home') || (v === 'concept' && b.dataset.nav === 'map'));
     });
     if (v === 'home') renderHome();
     else if (v === 'map') renderMap();
     else if (v === 'me') renderMe();
     else if (v === 'concept') renderConcept();
+    else if (v === 'photo') renderPhoto();
     else if (v === 'quiz') renderQuiz();
     window.scrollTo({ top: 0 });
   }
@@ -80,6 +81,11 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         <h1>做错的题，<br>卡住你的往往<em>不是这道题</em>。</h1>
         <p>先做题，再把你脑子里的想法说出来——AI 帮你找到真正没懂的那个前置概念，告诉你该回去看哪一节。</p>
       </section>
+      <button class="photo-entry card fade" id="btn-photo-entry">
+        <span class="pe-ic">📷</span>
+        <span class="pe-body"><b>拍大题 · AI 批改</b><span>上传手写的解题过程，AI 逐步骤检查、指出哪一步错、为什么错，再讲一遍</span></span>
+        <span class="pe-arrow">→</span>
+      </button>
       <div class="section-title"><h2>选一个年级开始</h2><span>人教版 · 七上到九下</span></div>
       <div class="grade-grid">`;
     GRADE_NAMES.forEach(g => {
@@ -99,7 +105,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="howto card">
         <div class="spread"><b class="serif">怎么用</b><span class="small muted">约 3 分钟一轮</span></div>
         <ol>
-          <li><b>做题</b>：每题四选一，不会就点「这题我不会」。</li>
+          <li><b>做题</b>：选择/填空都有，可选难度，不会就点「这题我不会」。</li>
           <li><b>说思路</b>：把你怎么想的说出来或写下来，说不下去也没关系。</li>
           <li><b>看溯源</b>：AI 找到卡住你的前置概念和该回看的章节，再练一题验证。</li>
         </ol>
@@ -107,23 +113,30 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       </div>`;
     main.innerHTML = html;
     main.querySelectorAll('[data-grade]').forEach(b => b.addEventListener('click', () => openChapterPicker(b.dataset.grade)));
+    const pe = $('#btn-photo-entry'); if (pe) pe.addEventListener('click', () => nav('photo'));
   }
 
-  function openChapterPicker(grade) {
-    const qs = D.questions.filter(q => q.grade === grade);
-    const chapters = [...new Set(qs.map(qChapter))];
+  function openChapterPicker(grade, diff) {
+    diff = diff || 'all';
+    const all = D.questions.filter(q => q.grade === grade);
+    const filtered = all.filter(q => diff === 'all' || q.difficulty === +diff);
+    const chapters = [...new Set(filtered.map(qChapter))];
+    const diffBtn = (v, lab) => `<button class="${diff === v ? 'on' : ''}" data-diff="${v}">${lab}</button>`;
     let html = `<div class="close-row"><button class="x" data-close>✕</button></div>
       <h3>${grade} · 开始诊断</h3>
-      <div class="sub">随机抽 8 题；也可以只练某一章。</div>
-      <button class="btn primary block" data-pick-chapter="" style="margin-bottom:10px">全部章节 · 综合诊断（${qs.length} 题）</button>`;
+      <div class="sub">随机抽 10 题（选择 + 填空），选难度和章节：</div>
+      <div class="lab-seg" style="margin:2px 0 10px">${diffBtn('all', '全部难度')}${diffBtn('1', '简单')}${diffBtn('2', '中等')}${diffBtn('3', '难')}</div>
+      <button class="btn primary block" data-pick-chapter="" style="margin-bottom:10px">全部章节 · 综合诊断（${filtered.length} 题）</button>`;
     chapters.forEach(ch => {
-      const n = qs.filter(q => qChapter(q) === ch).length;
+      const n = filtered.filter(q => qChapter(q) === ch).length;
       html += `<button class="btn ghost block" data-pick-chapter="${esc(ch)}" style="margin-bottom:8px;justify-content:space-between"><span>${esc(ch)}</span><span class="small muted">${n} 题</span></button>`;
     });
+    if (!filtered.length) html += `<div class="empty">这个难度还没有题，换一个难度或选「全部难度」。</div>`;
     showSheet(html);
+    $('#sheet').querySelectorAll('[data-diff]').forEach(b => b.addEventListener('click', () => openChapterPicker(grade, b.dataset.diff)));
     $('#sheet').querySelectorAll('[data-pick-chapter]').forEach(b => b.addEventListener('click', () => {
       hideSheet();
-      startSession(grade, b.dataset.pickChapter || null);
+      startSession(grade, b.dataset.pickChapter || null, diff);
     }));
   }
 
@@ -139,15 +152,40 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   /* ---------- 答题 ---------- */
   function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1));[a[i], a[j]] = [a[j], a[i]]; } return a; }
 
-  function startSession(grade, chapter) {
-    let pool = D.questions.filter(q => q.grade === grade && (!chapter || qChapter(q) === chapter));
-    if (!pool.length) { toast('这一章还没有题'); return; }
+  function startSession(grade, chapter, diff) {
+    if (diff === undefined) diff = 'all';
+    let pool = D.questions.filter(q => q.grade === grade && (!chapter || qChapter(q) === chapter) && (diff === 'all' || q.difficulty === +diff));
+    if (!pool.length) { toast('这个范围还没有题'); return; }
+    const N = Math.min(10, pool.length);
     const seen = new Set(store.records.map(r => r.qid));
     const fresh = pool.filter(q => !seen.has(q.id));
-    let list = shuffle(fresh).slice(0, 8);
-    if (list.length < 8) list = list.concat(shuffle(pool.filter(q => seen.has(q.id))).slice(0, 8 - list.length));
-    session = { grade, chapter, list, idx: 0, state: 'answering', selected: null, wrong: false, diag: null, analyzed: false, reasoning: '', correct: 0 };
+    let list = shuffle(fresh).slice(0, N);
+    if (list.length < N) list = list.concat(shuffle(pool.filter(q => seen.has(q.id))).slice(0, N - list.length));
+    session = { grade, chapter, diff, list, idx: 0, state: 'answering', selected: null, fillText: '', wrong: false, diag: null, analyzed: false, reasoning: '', correct: 0 };
     view = 'quiz'; nav('quiz');
+  }
+
+  function normalizeAns(s) {
+    return String(s == null ? '' : s).trim().toLowerCase()
+      .replace(/[Ａ-Ｚａ-ｚ０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+      .replace(/√/g, '√').replace(/\s+/g, '').replace(/[，]/g, ',').replace(/。/g, '.');
+  }
+  function evalSimple(s) {
+    try {
+      const t = s.replace(/^[a-z]=/, '');
+      if (/^[-+*/().\d]+$/.test(t) && t.length) return Function('"use strict";return (' + t + ')')();
+    } catch (e) {}
+    return null;
+  }
+  function answerMatches(input, q) {
+    const got = normalizeAns(input); if (!got) return false;
+    const cands = [q.answer].concat(q.answerAlt || []).map(normalizeAns).filter(Boolean);
+    if (cands.includes(got)) return true;
+    const gv = evalSimple(got);
+    if (gv != null && isFinite(gv)) {
+      for (const c of cands) { const cv = evalSimple(c); if (cv != null && isFinite(cv) && Math.abs(cv - gv) < 1e-6) return true; }
+    }
+    return false;
   }
 
   function curQ() { return session && session.list[session.idx]; }
@@ -160,6 +198,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const pct = Math.round((session.idx) / session.list.length * 100);
     const cid = primaryConcept(q); const c = byId[cid];
     const opts = ['A', 'B', 'C', 'D'];
+    const isFill = q.type === 'fill';
     const answered = session.state !== 'answering';
     let html = `
       <div class="quiz-head">
@@ -173,31 +212,37 @@ const $ = (sel, root) => (root || document).querySelector(sel);
           ${c ? `<span class="pill teal">${esc(c.chapter || '')}</span>` : ''}
           <span class="pill">难度 ${'●'.repeat(q.difficulty || 1)}${'○'.repeat(Math.max(0, 3 - (q.difficulty || 1)))}</span>
         </div>
-        <div class="q-stem">${esc(q.stem)}</div>
-        <div class="q-opts">`;
-    q.options.forEach((o, i) => {
-      const k = opts[i]; let cls = 'opt';
-      if (!answered) {
-        if (k === session.selected) cls += ' sel';
-      } else {
-        if (k === q.answer) cls += ' right';
-        else if (k === session.selected) cls += ' wrong';
-      }
-      html += `<button class="${cls}" data-opt="${k}" ${answered ? 'disabled' : ''}>
-        <span class="k">${k}</span><span>${esc(o)}</span></button>`;
-    });
-    html += `</div>`;
+        <div class="q-stem">${esc(q.stem)}</div>`;
+    if (isFill) {
+      html += `<div class="fill-box"><input id="fill-input" class="fill-input" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="在这里填答案（如 x=2 或 3/4）" value="${esc(session.fillText || '')}" ${answered ? 'disabled' : ''}></div>`;
+    } else {
+      html += `<div class="q-opts">`;
+      (q.options || []).forEach((o, i) => {
+        const k = opts[i]; let cls = 'opt';
+        if (!answered) {
+          if (k === session.selected) cls += ' sel';
+        } else {
+          if (k === q.answer) cls += ' right';
+          else if (k === session.selected) cls += ' wrong';
+        }
+        html += `<button class="${cls}" data-opt="${k}" ${answered ? 'disabled' : ''}>
+          <span class="k">${k}</span><span>${esc(o)}</span></button>`;
+      });
+      html += `</div>`;
+    }
+    const userAns = isFill ? (session.fillText || '').trim() : session.selected;
     if (session.state === 'answering') {
+      const canSub = isFill ? !!userAns : !!session.selected;
       html += `<div class="q-actions">
-        <button class="btn primary" id="btn-submit" ${session.selected ? '' : 'disabled'}>${session.selected ? '提交答案' : '先选一个答案'}</button>
+        <button class="btn primary" id="btn-submit" ${canSub ? '' : 'disabled'}>${canSub ? '提交答案' : (isFill ? '先输入答案' : '先选一个答案')}</button>
         <button class="btn ghost" id="btn-dunno">这题我不会</button>
       </div>`;
     } else if (session.state === 'revealed') {
-      html += `<div class="q-feedback ok"><b>✅ 答对了！</b><span class="ex">${esc(q.explain || '')}</span></div>
+      html += `<div class="q-feedback ok"><b>✅ 答对了！</b><span class="ex">你的答案：${esc(userAns || '—')}</span><span class="ex">${esc(q.explain || '')}</span></div>
         <div class="q-actions"><button class="btn primary block" id="btn-next">${isLast ? '看本次结果' : '下一题'}</button></div>`;
     } else if (session.state === 'wrong') {
-      const head = session.selected ? `✗ 答错了 · 正确答案是 ${esc(q.answer)}` : `没关系 · 正确答案是 ${esc(q.answer)}`;
-      html += `<div class="q-feedback bad"><b>${head}</b><span class="ex">${esc(q.explain || '')}</span></div>
+      const head = userAns ? `✗ 答错了 · 正确答案是 ${esc(q.answer)}` : `没关系 · 正确答案是 ${esc(q.answer)}`;
+      html += `<div class="q-feedback bad"><b>${head}</b><span class="ex">你的答案：${esc(userAns || '（没作答）')}</span><span class="ex">${esc(q.explain || '')}</span></div>
         <div class="think">
           <h3>你是怎么想的？</h3>
           <p>把你刚才的思路说出来或写下来（说不下去也没关系，这正是线索）。AI 会帮你找到真正卡住的那个前置概念。</p>
@@ -211,8 +256,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
           </div>
         </div>`;
     } else if (session.state === 'loading') {
-      const head = session.selected ? `✗ 答错了 · 正确答案是 ${esc(q.answer)}` : `没关系 · 正确答案是 ${esc(q.answer)}`;
-      html += `<div class="q-feedback bad"><b>${head}</b><span class="ex">${esc(q.explain || '')}</span></div>
+      const head = userAns ? `✗ 答错了 · 正确答案是 ${esc(q.answer)}` : `没关系 · 正确答案是 ${esc(q.answer)}`;
+      html += `<div class="q-feedback bad"><b>${head}</b><span class="ex">你的答案：${esc(userAns || '（没作答）')}</span><span class="ex">${esc(q.explain || '')}</span></div>
         <div class="loading"><span class="dotsp"><i></i><i></i><i></i></span> AI 正在读你的思路，顺着概念图往上找卡点…</div>`;
     } else if (session.state === 'diagnosed') {
       html += renderDiag(q, session.diag);
@@ -229,8 +274,16 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       if (session.state !== 'answering') return;
       session.selected = b.dataset.opt; renderQuiz();
     }));
+    const fillInp = $('#fill-input');
+    if (fillInp) {
+      fillInp.addEventListener('input', () => {
+        session.fillText = fillInp.value;
+        const b = $('#btn-submit'); if (b) { const ok = !!fillInp.value.trim(); b.disabled = !ok; b.textContent = ok ? '提交答案' : '先输入答案'; }
+      });
+      fillInp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (fillInp.value.trim()) { session.fillText = fillInp.value; submitAnswer(); } } });
+    }
     const sub = $('#btn-submit'); if (sub) sub.addEventListener('click', submitAnswer);
-    const dunno = $('#btn-dunno'); if (dunno) dunno.addEventListener('click', () => { session.selected = null; session.wrong = true; submitAnswer(); });
+    const dunno = $('#btn-dunno'); if (dunno) dunno.addEventListener('click', () => { session.selected = null; session.fillText = ''; session.wrong = true; submitAnswer(); });
     const next = $('#btn-next'); if (next) next.addEventListener('click', goNext);
     const nextC = $('#btn-next-concept'); if (nextC) nextC.addEventListener('click', nextSameConcept);
     const analyzeBtn = $('#btn-analyze'); if (analyzeBtn) analyzeBtn.addEventListener('click', () => {
@@ -242,13 +295,14 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   }
 
   function goNext() {
-    session.idx++; session.state = 'answering'; session.selected = null; session.wrong = false;
+    session.idx++; session.state = 'answering'; session.selected = null; session.fillText = ''; session.wrong = false;
     session.diag = null; session.reasoning = ''; session.recIdx = null;
     window.scrollTo({ top: 0 }); renderQuiz();
   }
 
   function submitAnswer() {
-    const q = curQ(); const ok = session.selected === q.answer;
+    const q = curQ();
+    const ok = q.type === 'fill' ? answerMatches(session.fillText || '', q) : session.selected === q.answer;
     session.wrong = !ok;
     session.recIdx = store.records.length;
     store.records.push({ qid: q.id, correct: ok, ts: Date.now() });
@@ -311,8 +365,9 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     let diag;
     try {
       const ctext = cands.slice(0, 12).map(c => `${c.id} | ${c.name} | ${c.ref || ''} | 权重 ${c.weight != null ? c.weight : ''} | ${c.desc || ''}`).join('\n');
-      const optsText = (q.options || []).map((o, i) => 'ABCD'[i] + '. ' + o).join('  /  ');
-      const userMsg = `题目：${q.stem}\n选项：${optsText}\n正确答案：${q.answer}\n解析：${q.explain || ''}\n学生选的：${session.selected || '（没选 / 不会）'}\n学生说他的思路：「${(session.reasoning || '').trim() || '（没有说思路）'}」\n\n候选概念（id | 名称 | 教材位置 | 权重 | 说明）：\n${ctext}\n\n请判断真正的卡点并输出 JSON。`;
+      const optsText = q.type === 'fill' ? '（填空题，无选项）' : (q.options || []).map((o, i) => 'ABCD'[i] + '. ' + o).join('  /  ');
+      const stuAns = q.type === 'fill' ? (session.fillText || '') : (session.selected || '');
+      const userMsg = `题目：${q.stem}\n选项：${optsText}\n正确答案：${q.answer}\n解析：${q.explain || ''}\n学生答的：${stuAns || '（没答 / 不会）'}\n学生说他的思路：「${(session.reasoning || '').trim() || '（没有说思路）'}」\n\n候选概念（id | 名称 | 教材位置 | 权重 | 说明）：\n${ctext}\n\n请判断真正的卡点并输出 JSON。`;
       let d;
       try { d = await llmChat(DIAG_SYS, userMsg, 'glm-4-plus', 1500); }
       catch (e1) { d = await llmChat(DIAG_SYS, userMsg, 'glm-4-flash', 1500); }
@@ -378,7 +433,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     if (!pool.length) { toast('这个概念的题练完了'); return; }
     const nq = shuffle(pool)[0];
     session.list.splice(session.idx + 1, 0, nq);
-    session.idx++; session.state = 'answering'; session.selected = null; session.wrong = false; session.diag = null; session.reasoning = ''; session.recIdx = null;
+    session.idx++; session.state = 'answering'; session.selected = null; session.fillText = ''; session.wrong = false; session.diag = null; session.reasoning = ''; session.recIdx = null;
     window.scrollTo({ top: 0 }); renderQuiz();
   }
 
@@ -754,6 +809,116 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       session = { grade: c.grade, chapter: null, list: shuffle(pool).slice(0, 8), idx: 0, state: 'answering', selected: null, wrong: false, diag: null, reasoning: '', correct: 0 };
       view = 'quiz'; nav('quiz');
     });
+  }
+
+  /* ---------- 拍大题 · AI 批改 ---------- */
+  const GRADE_SYS = '你是一名耐心、严谨的初中数学老师，正在批改学生拍照上传的解题过程（内容来自图片 OCR，可能有识别误差）。请：1. 判断解答：verdict 只能是 correct（正确）、partly（思路对但有错或不完整）、wrong（有错误）、notmath（不是数学题或看不清）。2. 按步骤拆解并逐步检查：steps 数组，每项 {step:"这一步写了什么/做什么", ok:true/false, comment:"为什么对/错"}；指出第一处出错的步骤。3. errorStep：第一处错在哪（没有错误填空字符串）；why：为什么会错、反映出哪个概念没理解；concept：涉及的知识点；hint：给一个不直接给答案的下一步提示（全对则给一句鼓励）；summary：一句话总评。4. 不要凭空编造学生没写的内容；OCR 明显缺失时在 verdict 或 summary 说明。只输出 JSON：{"verdict":"","summary":"","steps":[{"step":"","ok":true,"comment":""}],"errorStep":"","why":"","concept":"","hint":""}';
+  let photo = { dataUrl: '', ocr: '', note: '', result: null, busy: '', error: '', fileName: '' };
+
+  function compressImageFile(file, maxW) {
+    return new Promise((resolve, reject) => {
+      const img = new Image(); const url = URL.createObjectURL(file);
+      img.onload = () => {
+        const scale = Math.min(1, (maxW || 1200) / img.width);
+        const cv = document.createElement('canvas'); cv.width = Math.round(img.width * scale); cv.height = Math.round(img.height * scale);
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+        URL.revokeObjectURL(url);
+        resolve(cv.toDataURL('image/jpeg', 0.82));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('图片读不出来')); };
+      img.src = url;
+    });
+  }
+
+  function renderPhoto() {
+    const r = photo.result;
+    let html = `<div class="quiz-head">
+        <button class="small muted" id="ph-back">‹ 首页</button>
+        <span class="small muted">拍照批改 · 初中数学</span>
+      </div>
+      <div class="card" style="padding:15px 16px 13px">
+        <h2 class="serif" style="margin:0 0 4px;font-size:21px">📷 拍大题，让 AI 批改</h2>
+        <div class="small muted">上传手写解题过程（拍照或相册）。AI 会 OCR 认字、逐步骤检查，指出第一处错在哪、为什么错、哪个概念没懂，再给你下一步提示。</div>
+      </div>
+      <div class="card" style="padding:13px 14px;margin-top:12px">
+        <input id="photo-file" type="file" accept="image/*" capture="environment" style="display:none">
+        <button class="btn primary block" id="photo-pick">${photo.dataUrl ? '换一张图片' : '📷 拍照 / 选择图片'}</button>
+        ${photo.dataUrl ? `<img class="photo-preview" src="${photo.dataUrl}" alt="预览">` : ''}
+        <textarea id="photo-note" class="fill-textarea" placeholder="补充说明（可选）：例如「题目在第一行，帮我看看第 2 步对不对」">${esc(photo.note)}</textarea>
+        ${photo.error ? `<div class="q-feedback bad" style="margin-top:8px"><b>出了点问题</b>${esc(photo.error)}</div>` : ''}
+        ${photo.dataUrl ? `<button class="btn primary block" id="photo-start" style="margin-top:10px" ${photo.busy ? 'disabled' : ''}>${photo.busy === 'ocr' ? 'AI 正在识别图片…' : (photo.busy === 'grade' ? 'AI 正在批改…' : (photo.ocr ? '重新识别图片' : '开始批改'))}</button>` : ''}
+      </div>`;
+    if (photo.ocr || photo.busy === 'ocr') {
+      html += `<div class="card" style="padding:13px 14px;margin-top:12px">
+        <div class="spread"><b class="serif">识别到的内容（可修改）</b><span class="small muted">OCR 可能认错字，可先改对</span></div>
+        <textarea id="photo-ocr" class="fill-textarea" style="min-height:110px" placeholder="识别结果会出现在这里，也可以直接打字">${esc(photo.ocr)}</textarea>
+        <button class="btn primary block" id="photo-grade" style="margin-top:9px" ${photo.busy ? 'disabled' : ''}>${photo.busy === 'grade' ? 'AI 正在批改…' : '让 AI 批改这份作答'}</button>
+      </div>`;
+    }
+    if (r) {
+      const vmap = { correct: ['✅ 做对了', 'ok'], partly: ['◐ 对了一半', 'warn'], wrong: ['✗ 有错误', 'bad'], notmath: ['？ 看不清/不是数学题', 'warn'] };
+      const v = vmap[r.verdict] || vmap.partly;
+      html += `<div class="diag fade" style="margin-top:14px">
+        <span class="verdict ${v[1]}">${v[0]}</span>
+        <h3 style="margin-top:8px">${esc(r.concept || '批改结果')}</h3>
+        ${r.summary ? `<p class="muted" style="margin:2px 0 8px;font-size:14px">${esc(r.summary)}</p>` : ''}
+        ${(r.steps && r.steps.length) ? `<div class="photo-steps">` + r.steps.map(st => `<div class="pr-step ${st.ok ? 'ok' : 'bad'}"><span class="pr-mark">${st.ok ? '✓' : '✗'}</span><div><b>${esc(st.step || '')}</b>${st.comment ? `<span>${esc(st.comment)}</span>` : ''}</div></div>`).join('') + `</div>` : ''}
+        ${r.errorStep ? `<div class="bp">第一处错：${esc(r.errorStep)}</div>` : ''}
+        ${r.why ? `<div class="hint"><b>为什么错：</b>${esc(r.why)}</div>` : ''}
+        ${r.hint ? `<div class="hint" style="margin-top:6px"><b>下一步：</b>${esc(r.hint)}</div>` : ''}
+      </div>
+      <div class="q-actions" style="margin-top:12px"><button class="btn primary block" id="photo-again">再批改一张</button></div>`;
+    }
+    html += `<div class="small muted" style="margin:14px 2px 0">AI 批改仅供参考：识别或判断可能出错，请对照原题核对。</div>`;
+    main.innerHTML = html;
+    window.scrollTo({ top: 0 });
+
+    $('#ph-back').addEventListener('click', () => { photo = { dataUrl: '', ocr: '', note: '', result: null, busy: '', error: '', fileName: '' }; nav('home'); });
+    const file = $('#photo-file');
+    $('#photo-pick').addEventListener('click', () => file.click());
+    file.addEventListener('change', async () => {
+      const f = file.files && file.files[0]; if (!f) return;
+      try {
+        photo.dataUrl = await compressImageFile(f, 1200); photo.ocr = ''; photo.result = null; photo.error = ''; photo.fileName = f.name;
+      } catch (e) { photo.error = e.message; }
+      renderPhoto();
+    });
+    const note = $('#photo-note'); if (note) note.addEventListener('input', () => { photo.note = note.value; });
+    const start = $('#photo-start'); if (start) start.addEventListener('click', runPhotoOCR);
+    const ocrTa = $('#photo-ocr'); if (ocrTa) ocrTa.addEventListener('input', () => { photo.ocr = ocrTa.value; });
+    const gradeBtn = $('#photo-grade'); if (gradeBtn) gradeBtn.addEventListener('click', runPhotoGrade);
+    const again = $('#photo-again'); if (again) again.addEventListener('click', () => { photo = { dataUrl: '', ocr: '', note: '', result: null, busy: '', error: '', fileName: '' }; renderPhoto(); });
+  }
+
+  async function runPhotoOCR() {
+    if (!photo.dataUrl) return;
+    photo.busy = 'ocr'; photo.error = ''; renderPhoto();
+    try {
+      const r = await fetch(VISION_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: photo.dataUrl }) });
+      if (!r.ok) throw new Error('OCR HTTP ' + r.status);
+      const d = await r.json();
+      photo.ocr = String(d.text || d.pu || '').trim();
+      if (!photo.ocr) photo.error = '没识别到文字，可以在下面手动把题目打进去';
+    } catch (e) { photo.error = '图片识别失败：' + (e.message || e); }
+    photo.busy = ''; renderPhoto();
+  }
+
+  async function runPhotoGrade() {
+    const ta = $('#photo-ocr'); if (ta) photo.ocr = ta.value;
+    if (!(photo.ocr || '').trim()) { toast('先确认/输入题目和作答内容'); return; }
+    photo.busy = 'grade'; photo.error = ''; renderPhoto();
+    try {
+      const userMsg = `学生上传的题目/解题内容（OCR 识别，可能有误差）：\n${photo.ocr}\n${photo.note ? '\n补充说明：' + photo.note : ''}\n\n请批改并输出 JSON。`;
+      let d;
+      try { d = await llmChat(GRADE_SYS, userMsg, 'glm-4-plus', 1800); }
+      catch (e1) { d = await llmChat(GRADE_SYS, userMsg, 'glm-4-flash', 1800); }
+      const verdicts = ['correct', 'partly', 'wrong', 'notmath'];
+      if (!verdicts.includes(d.verdict)) d.verdict = 'partly';
+      if (!Array.isArray(d.steps)) d.steps = [];
+      d.steps = d.steps.slice(0, 8).map(st => ({ step: String(st.step || ''), ok: !!st.ok, comment: String(st.comment || '') }));
+      photo.result = d;
+    } catch (e) { photo.error = 'AI 批改失败：' + (e.message || e); }
+    photo.busy = ''; renderPhoto();
   }
 
   /* ---------- 我的 ---------- */

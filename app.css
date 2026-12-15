@@ -284,3 +284,27 @@ main{flex:1;padding:6px 18px 96px;overflow-x:hidden}
 .s3-tv-cell svg{width:100%;height:52px;display:block}
 .s3-tv-cell svg rect,.s3-tv-cell svg circle,.s3-tv-cell svg polygon{fill:rgba(15,110,100,.16);stroke:#1e2330;stroke-width:2}
 .s3-tv-cell span{font-size:10.5px;color:#6f6553}
+
+/* ===== 拍照批改 & 填空 ===== */
+.photo-entry{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:14px 15px;margin:12px 0 2px;cursor:pointer}
+.photo-entry:hover{border-color:#d6c9b2}
+.pe-ic{flex:none;width:42px;height:42px;border-radius:14px;background:var(--teal-soft);display:grid;place-items:center;font-size:20px}
+.pe-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.pe-body b{font-family:var(--serif);font-size:16.5px}
+.pe-body span{font-size:12.5px;color:var(--muted);line-height:1.5}
+.pe-arrow{color:#c9bda6;flex:none}
+.fill-box{margin-top:16px}
+.fill-input{width:100%;padding:14px 14px;border-radius:14px;border:1.5px solid var(--line);background:#fff;font:inherit;font-size:17px;outline:none}
+.fill-input:focus{border-color:#c8b794;box-shadow:0 0 0 3px rgba(242,193,78,.18)}
+.fill-input:disabled{background:#f7f2e8;color:#3d372b}
+.fill-textarea{width:100%;min-height:74px;border:1px solid var(--line);border-radius:12px;padding:11px 12px;font:inherit;font-size:14.5px;background:#fff;resize:vertical;outline:none;margin-top:8px}
+.photo-preview{display:block;width:100%;max-height:300px;object-fit:contain;border-radius:12px;margin-top:10px;background:#f2ebdd}
+.photo-steps{display:flex;flex-direction:column;gap:8px;margin:10px 0 6px}
+.pr-step{display:flex;gap:9px;padding:9px 11px;border-radius:12px;border:1px solid #eee4d2;background:#faf7f0}
+.pr-step.ok{border-color:#cfe3d2;background:var(--ok-soft)}
+.pr-step.bad{border-color:#f0c8bd;background:var(--bad-soft)}
+.pr-mark{flex:none;width:20px;height:20px;border-radius:7px;display:grid;place-items:center;font-size:12px;font-weight:700;margin-top:2px}
+.pr-step.ok .pr-mark{background:var(--ok);color:#fff}
+.pr-step.bad .pr-mark{background:var(--accent);color:#fff}
+.pr-step b{display:block;font-size:14px;font-weight:600}
+.pr-step span{font-size:12.5px;color:#5d5546;line-height:1.55}
