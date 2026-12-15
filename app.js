@@ -22,7 +22,7 @@
 const TTS_URL = 'https://cantogo-hk.netlify.app/api/tts';
 let ttsOn = true;
 try { if (localStorage.getItem('cuoti.tts') === '0') ttsOn = false; } catch (e) {}
-let ttsQueue = [], ttsToken = 0, ttsAudio = null, ttsCancel = null;
+let ttsQueue = [], ttsToken = 0, ttsAudio = null, ttsCancel = null, ttsRate = 1;
 function stopTTS() {
   ttsToken++; ttsQueue = [];
   if (ttsCancel) { try { ttsCancel(); } catch (e) {} ttsCancel = null; }
@@ -83,7 +83,7 @@ async function speakText(text, onDone) {
       const url = URL.createObjectURL(blob);
       if (token !== ttsToken) { URL.revokeObjectURL(url); return; }
       await new Promise((res, rej) => {
-        const a = new Audio(url); ttsAudio = a;
+        const a = new Audio(url); ttsAudio = a; try { a.playbackRate = ttsRate; } catch (e) {}
         let settled = false;
         const finish = () => { if (settled) return; settled = true; if (ttsCancel === cancel) ttsCancel = null; if (ttsAudio === a) ttsAudio = null; res(); };
         const cancel = () => { a.onended = null; a.onerror = null; try { a.pause(); } catch (e) {} URL.revokeObjectURL(url); finish(); };
@@ -216,6 +216,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   /* ---------- 导航 ---------- */
   function nav(v) {
     view = v; sheetOpen = false; $('#sheet').classList.add('hidden');
+    if (v !== 'lecture') { const cr = document.getElementById('classroom'); if (cr) cr.remove(); document.body.classList.remove('classroom-on'); }
     stopTTS(); mapActive = false; if (mapRaf) { cancelAnimationFrame(mapRaf); mapRaf = 0; }
     document.querySelectorAll('#tabbar button').forEach(b => {
       b.classList.toggle('on', b.dataset.nav === v || (v === 'quiz' && b.dataset.nav === 'home') || (v === 'photo' && b.dataset.nav === 'home') || (v === 'concept' && b.dataset.nav === 'map'));
@@ -1649,6 +1650,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const from = view;
     lecture = { cid, from, title: (cache && cache.title) || c.name, slides: cache ? cache.slides : [], source: cache && cache.source, idx: 0, loading: !cache, error: '', answers: {}, auto: true, speaking: false, askDraft: '', followups: [], askBusy: false };
     view = 'lecture'; nav('lecture');
+    tryFullLandscape();
     if (cache) { setTimeout(() => { if (lecture && lecture.cid === cid && ttsOn) lecturePlay(); }, 200); return; }
     (async () => {
       let lec = null, source = 'ai';
@@ -1678,7 +1680,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     if (!ttsOn) { ttsOn = true; try { localStorage.setItem('cuoti.tts', '1'); } catch (e) {} }
     stopTTS();
     lecture.speaking = true;
-    const pb = $('#lec-play'); if (pb) pb.textContent = '⏸ 暂停';
+    const pb = $('#lec-play'); if (pb) pb.textContent = '⏸';
     const lecAt = lecture, idxAt = lecture.idx;
     speakText(lectureText(s), () => {
       if (lecture !== lecAt || lecture.idx !== idxAt || !lecture) return;
@@ -1688,14 +1690,14 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       const isExplore = cur && cur.layout === 'explore';
       if (lecture.auto && !blocked && !isExplore && lecture.idx < lecture.slides.length - 1) {
         lectureGo(lecture.idx + 1);
-      } else { const b = $('#lec-play'); if (b) b.textContent = '▶ 朗读这页'; }
+      } else { const b = $('#lec-play'); if (b) b.textContent = '▶'; }
     });
   }
   function lectureGo(n) {
     if (!lecture || !lecture.slides || !lecture.slides.length) return;
     n = Math.min(Math.max(0, n), lecture.slides.length - 1);
     stopTTS(); lecture.speaking = false; lecture.idx = n; renderLecture();
-    if (ttsOn) lecturePlay(); else { const pb = $('#lec-play'); if (pb) pb.textContent = '▶ 朗读这页'; }
+    if (ttsOn) lecturePlay(); else { const pb = $('#lec-play'); if (pb) pb.textContent = '▶'; }
   }
   async function sendLectureAsk() {
     if (!lecture || lecture.askBusy) return;
@@ -1767,44 +1769,49 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     }
     return body;
   }
-  function renderLecture() {
-    if (!lecture) { nav('home'); return; }
-    const c = byId[lecture.cid] || { name: lecture.title || '', ref: '', desc: '' };
-    const slides = lecture.slides || [];
-    const idx = Math.min(Math.max(0, lecture.idx || 0), Math.max(0, slides.length - 1));
-    const s = slides[idx];
-    let html = `<div class="lec-head">
-        <button class="small muted" id="lec-back">‹ 返回</button>
-        <div class="lec-head-mid"><b class="serif">${esc(lecture.title || c.name)}</b><span class="small muted">${esc(c.ref || '')} · ${lecture.source === 'local' ? '题库精讲课件' : 'AI 互动课件'}</span></div>
-      </div>`;
-    if (lecture.loading) {
-      html += `<div class="card fade" style="padding:22px 16px;margin-top:12px;text-align:center">
-        <div class="loading" style="justify-content:center"><span class="dotsp"><i></i><i></i><i></i></span> AI 老师正在备课…</div>
-        <div class="small muted" style="margin-top:10px">正在围绕「${esc(c.name)}」排整套课件（讲解 + 例题 + 随堂练）</div>
-      </div>`;
-      main.innerHTML = html; window.scrollTo({ top: 0 });
-      $('#lec-back').addEventListener('click', () => lectureBack());
-      return;
+  function ensureClassroomRoot() {
+    document.body.classList.add('classroom-on');
+    let root = document.getElementById('classroom');
+    if (!root) { root = document.createElement('div'); root.id = 'classroom'; root.className = 'classroom'; document.body.appendChild(root); }
+    return root;
+  }
+  function fitClassroomRoot() {
+    const root = document.getElementById('classroom'); if (!root) return;
+    const w = window.innerWidth, h = window.innerHeight;
+    if (h > w) {
+      root.classList.add('rot');
+      root.style.width = h + 'px'; root.style.height = w + 'px';
+    } else {
+      root.classList.remove('rot');
+      root.style.width = w + 'px'; root.style.height = h + 'px';
     }
-    if (lecture.error) {
-      html += `<div class="card" style="padding:16px;margin-top:12px">
-        <div class="q-feedback bad"><b>没做成课件</b>${esc(lecture.error)}</div>
-        <div class="q-actions" style="margin-top:10px">
-          <button class="btn ghost" id="lec-back2">返回</button>
-          <button class="btn primary" id="lec-retry">再试一次</button>
-        </div>
-      </div>`;
-      main.innerHTML = html; window.scrollTo({ top: 0 });
-      $('#lec-back').addEventListener('click', () => lectureBack());
-      $('#lec-back2').addEventListener('click', () => lectureBack());
-      $('#lec-retry').addEventListener('click', () => { const cid = lecture.cid; openLecture(cid); });
-      return;
-    }
-    html += `<div class="lec-progress"><i style="width:${((idx + 1) / slides.length * 100).toFixed(1)}%"></i></div>`;
+  }
+  function tryFullLandscape() {
+    try {
+      const el = document.documentElement;
+      if (!document.fullscreenElement && el.requestFullscreen) {
+        const p = el.requestFullscreen(); if (p && p.catch) p.catch(() => {});
+      }
+    } catch (e) {}
+    try {
+      if (screen.orientation && screen.orientation.lock) {
+        const p = screen.orientation.lock('landscape'); if (p && p.catch) p.catch(() => {});
+      }
+    } catch (e) {}
+    setTimeout(fitClassroomRoot, 100); setTimeout(fitClassroomRoot, 450);
+  }
+  function leaveClassroomRoot() {
+    const cr = document.getElementById('classroom'); if (cr) cr.remove();
+    document.body.classList.remove('classroom-on');
+    try { if (document.fullscreenElement && document.exitFullscreen) { const p = document.exitFullscreen(); if (p && p.catch) p.catch(() => {}); } } catch (e) {}
+    try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
+  }
+  function crSlideHtml(s) {
+    const idx = Math.min(Math.max(0, lecture.idx || 0), lecture.slides.length - 1);
     if (s.kind === 'quiz') {
       const ans = lecture.answers[idx];
-      html += `<div class="card lec-stage is-quiz fade">
-        <div class="lec-stage-head"><span class="lec-tag">${esc(s.tag || '随堂练')}</span><span class="lec-page">${idx + 1} / ${slides.length}</span></div>
+      return `<div class="lec-stage is-quiz" id="cr-slide">
+        <div class="lec-stage-head"><span class="lec-tag">${esc(s.tag || '随堂练')}</span><span class="lec-page">${idx + 1} / ${lecture.slides.length}</span></div>
         ${s.title ? `<h2 class="lec-title">${esc(s.title)}</h2>` : ''}
         <div class="lec-q">${esc(s.question)}</div>
         <div class="q-opts">` + s.options.map((o, i) => {
@@ -1814,56 +1821,110 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       }).join('') + `</div>
         ${ans ? `<div class="lec-explain ${ans.ok ? 'ok' : 'bad'}"><b>${ans.ok ? '✓ 答对了' : '✗ 正确答案是 ' + esc(s.answer)}</b>${s.explain ? `<span>${esc(s.explain)}</span>` : ''}</div>` : ''}
       </div>`;
-    } else {
-      const isCover = s.layout === 'cover';
-      html += `<div class="card lec-stage layout-${esc(s.layout || 'default')} ${isCover ? 'is-cover' : ''} fade">
-        <div class="lec-stage-head"><span class="lec-tag">${esc(s.tag || '讲解')}</span><span class="lec-page">${idx + 1} / ${slides.length}</span></div>
-        ${isCover ? '' : `<h2 class="lec-title">${esc(s.title || '')}</h2>`}
-        ${lecSlideBody(s)}
-      </div>`;
     }
-    html += `<div class="lec-controls">
-        <button class="btn ghost small" id="lec-prev" ${idx === 0 ? 'disabled' : ''}>‹ 上一页</button>
-        <button class="btn primary small" id="lec-play">${lecture.speaking ? '⏸ 暂停' : '▶ 朗读这页'}</button>
-        <button class="btn ghost small" id="lec-next" ${idx === slides.length - 1 ? 'disabled' : ''}>下一页 ›</button>
+    const isCover = s.layout === 'cover';
+    return `<div class="lec-stage layout-${esc(s.layout || 'default')} ${isCover ? 'is-cover' : ''}" id="cr-slide">
+      <div class="lec-stage-head"><span class="lec-tag">${esc(s.tag || '讲解')}</span><span class="lec-page">${idx + 1} / ${lecture.slides.length}</span></div>
+      ${isCover ? '' : `<h2 class="lec-title">${esc(s.title || '')}</h2>`}
+      ${lecSlideBody(s)}
+    </div>`;
+  }
+  function crChatHtml() {
+    const fs = lecture.followups || [];
+    return `<div class="cr-chat ${lecture.chatOpen ? 'open' : ''}">
+      <div class="cr-chat-head"><b>问老师</b><span>第 ${(lecture.idx || 0) + 1} 页</span><button id="cr-chat-close">✕</button></div>
+      <div class="cr-chat-list">
+        ${fs.length ? fs.map(f => `<div class="cr-qa"><div class="cr-q">${esc(f.q)}</div><div class="cr-a"><b>老师：</b>${esc(f.data.summary || '')}${(f.data.steps || []).length ? '<br>' + f.data.steps.map(st => `<b>${esc(st.title || '')}</b> ${esc(st.detail || '')}`).join('<br>') : ''}${f.data.hint ? '<br><b>下一步：</b>' + esc(f.data.hint) : ''}</div></div>`).join('') : '<div class="cr-chat-empty">这一页哪里没懂？打字或按 🎤 问老师，老师只讲这一页。</div>'}
       </div>
-      <label class="lec-auto-row"><input type="checkbox" id="lec-auto" ${lecture.auto ? 'checked' : ''}> <span>读完自动下一页（随堂练会等你想一想再继续）</span></label>
-      <div class="lec-dots">${slides.map((x, i) => `<button class="lec-dot ${i === idx ? 'on' : ''}" data-lec-go="${i}" title="${esc((x.tag || '') + ' ' + (x.title || x.question || '').slice(0, 10))}"></button>`).join('')}</div>
-      <div class="ask-more card" style="margin-top:12px">
-        <div class="spread"><b class="serif">这一页没听懂？</b><span class="small muted">问老师，只讲这一页</span></div>
-        <textarea id="lec-ask" class="fill-textarea" style="min-height:56px" placeholder="比如：十字相乘为什么要拆常数项？">${esc(lecture.askDraft || '')}</textarea>
-        <div class="row" style="gap:8px;margin-top:8px">
-          <button class="mic-btn small" id="lec-mic" style="padding:9px 12px">🎤 说</button>
-          <button class="btn primary small" id="lec-ask-btn" style="flex:1" ${lecture.askBusy ? 'disabled' : ''}>${lecture.askBusy ? '老师正在想…' : '问老师'}</button>
-        </div>
+      <div class="cr-chat-input">
+        <textarea id="lec-ask" placeholder="这一页哪里没懂？">${esc(lecture.askDraft || '')}</textarea>
+        <button id="lec-mic" class="cr-mic">🎤</button>
+        <button id="lec-ask-btn" class="cr-send" ${lecture.askBusy ? 'disabled' : ''}>${lecture.askBusy ? '…' : '发送'}</button>
       </div>
-      ${(lecture.followups || []).map(f => `<div class="explain-card fade">
-        <div class="ex-tag">你的问题（第 ${f.page} 页）</div>
-        <p class="ex-sum">${esc(f.q)}</p>
-        <div class="spread" style="margin-bottom:2px"><span class="ex-tag" style="background:#fdf1d8;color:#7a530b">老师再讲</span><button class="tts-toggle" data-lec-replay="1">🔁 重听</button></div>
-        ${f.data.summary ? `<p class="ex-sum">${esc(f.data.summary)}</p>` : ''}
-        ${(f.data.steps || []).length ? `<ol class="ex-steps">` + f.data.steps.map(st => `<li><b>${esc(st.title || '')}</b>${st.detail ? `<span>${esc(st.detail)}</span>` : ''}</li>`).join('') + `</ol>` : ''}
-        ${f.data.key ? `<div class="ex-line"><b>关键：</b>${esc(f.data.key)}</div>` : ''}
-        ${f.data.pitfall ? `<div class="ex-line"><b>易错：</b>${esc(f.data.pitfall)}</div>` : ''}
-        ${f.data.hint ? `<div class="ex-line"><b>下一步：</b>${esc(f.data.hint)}</div>` : ''}
-      </div>`).join('')}`;
-    main.innerHTML = html;
+    </div>`;
+  }
+  function renderLecture() {
+    if (!lecture) { nav('home'); return; }
+    const root = ensureClassroomRoot();
+    const c = byId[lecture.cid] || { name: lecture.title || '', ref: '', desc: '' };
+    const slides = lecture.slides || [];
+    const idx = Math.min(Math.max(0, lecture.idx || 0), Math.max(0, slides.length - 1));
+    const s = slides[idx];
+    if (lecture.loading) {
+      root.innerHTML = `<div class="cr-loading">
+        <div class="cr-loading-kicker">知源 · 互动网课</div>
+        <h2 class="serif">${esc(c.name || lecture.title)}</h2>
+        <div class="loading" style="justify-content:center"><span class="dotsp"><i></i><i></i><i></i></span> AI 老师正在备课…</div>
+        <div class="small muted">正在围绕「${esc(c.name || '')}」安排讲解、例题、互动探究和随堂练</div>
+        <button class="btn ghost small" id="cr-exit">退出课堂</button>
+      </div>`;
+      fitClassroomRoot();
+      $('#cr-exit').addEventListener('click', () => lectureBack());
+      return;
+    }
+    if (lecture.error) {
+      root.innerHTML = `<div class="cr-loading">
+        <h2 class="serif">课件没做成</h2>
+        <div class="q-feedback bad" style="max-width:360px"><b>出了点问题</b>${esc(lecture.error)}</div>
+        <div class="row" style="gap:8px"><button class="btn ghost small" id="cr-exit">退出</button><button class="btn primary small" id="cr-retry">再试一次</button></div>
+      </div>`;
+      fitClassroomRoot();
+      $('#cr-exit').addEventListener('click', () => lectureBack());
+      $('#cr-retry').addEventListener('click', () => openLecture(lecture.cid));
+      return;
+    }
+    const sideOpen = lecture.sideOpen !== false;
+    const chatOpen = !!lecture.chatOpen;
+    root.innerHTML = `<div class="cr-main">
+      <div class="cr-stage-area">
+        <div class="cr-slide-wrap">${crSlideHtml(s)}</div>
+        <div class="cr-progress"><i style="width:${((idx + 1) / slides.length * 100).toFixed(1)}%"></i></div>
+      </div>
+      <aside class="cr-side ${sideOpen ? '' : 'closed'}">
+        <div class="cr-side-head"><b>课件目录</b><span>${slides.length} 页</span></div>
+        <label class="cr-auto"><input type="checkbox" id="lec-auto" ${lecture.auto ? 'checked' : ''}> 读完自动下一页</label>
+        <div class="cr-thumbs">${slides.map((x, i) => `<button class="cr-thumb ${i === idx ? 'on' : ''}" data-lec-go="${i}">
+          <span class="cr-thumb-top"><span class="cr-thumb-num">${i + 1}</span><span class="cr-thumb-tag">${esc(x.kind === 'quiz' ? (x.tag || '随堂练') : (x.tag || ''))}</span></span>
+          <span class="cr-thumb-title">${esc(x.title || x.question || '')}</span>
+        </button>`).join('')}</div>
+      </aside>
+      ${crChatHtml()}
+    </div>
+    <div class="cr-bar">
+      <div class="cr-bar-left">
+        <button class="cr-ico" id="cr-exit" title="退出课堂">✕</button>
+        <button class="cr-ico" id="lec-prev" ${idx === 0 ? 'disabled' : ''} title="上一页">‹</button>
+        <button class="cr-play" id="lec-play" title="播放/暂停">${lecture.speaking ? '⏸' : '▶'}</button>
+        <button class="cr-ico" id="lec-next" ${idx === slides.length - 1 ? 'disabled' : ''} title="下一页">›</button>
+        <button class="cr-speed" id="cr-speed">${String(ttsRate).replace(/^0\./, '.')}x</button>
+      </div>
+      <div class="cr-bar-center">
+        <button class="cr-ico ${ttsOn ? 'on' : ''}" id="cr-voice" title="朗读开关">${ttsOn ? '🔊' : '🔇'}</button>
+        <div class="cr-ta"><span class="cr-avatar">源</span><span class="cr-ta-name">知源老师</span></div>
+      </div>
+      <div class="cr-bar-right">
+        <button class="cr-ico ${sideOpen ? 'on' : ''}" id="cr-side-btn" title="课件目录">☰</button>
+        <button class="cr-ico ${chatOpen ? 'on' : ''}" id="cr-chat-btn" title="问老师">💬</button>
+        <button class="cr-ico" id="cr-rotate" title="横屏全屏">⛶</button>
+      </div>
+    </div>`;
+    fitClassroomRoot();
     if (s && s.kind === 'slide' && s.layout === 'explore') {
-      const host = $('#lec-lab');
+      const host = root.querySelector('#lec-lab');
       if (host && window.CUOTI_LABS) {
         try { window.CUOTI_LABS.mount(c, host); } catch (e) { host.innerHTML = '<div class="lab-readout">互动模型加载失败，稍后再试</div>'; }
       }
     }
-    $('#lec-back').addEventListener('click', () => lectureBack());
-    const prev = $('#lec-prev'); if (prev) prev.addEventListener('click', () => lectureGo((lecture.idx || 0) - 1));
-    const next = $('#lec-next'); if (next) next.addEventListener('click', () => lectureGo((lecture.idx || 0) + 1));
-    const play = $('#lec-play'); if (play) play.addEventListener('click', () => {
+    root.querySelector('#cr-exit').addEventListener('click', () => lectureBack());
+    const prev = root.querySelector('#lec-prev'); if (prev) prev.addEventListener('click', () => lectureGo((lecture.idx || 0) - 1));
+    const next = root.querySelector('#lec-next'); if (next) next.addEventListener('click', () => lectureGo((lecture.idx || 0) + 1));
+    const play = root.querySelector('#lec-play'); if (play) play.addEventListener('click', () => {
       if (lecture.speaking) { stopTTS(); lecture.speaking = false; renderLecture(); }
       else lecturePlay();
     });
-    const auto = $('#lec-auto'); if (auto) auto.addEventListener('change', () => { lecture.auto = auto.checked; });
-    main.querySelectorAll('[data-lec-go]').forEach(b => b.addEventListener('click', () => lectureGo(+b.dataset.lecGo)));
-    main.querySelectorAll('[data-quiz-opt]').forEach(b => b.addEventListener('click', () => {
+    const auto = root.querySelector('#lec-auto'); if (auto) auto.addEventListener('change', () => { lecture.auto = auto.checked; });
+    root.querySelectorAll('[data-lec-go]').forEach(b => b.addEventListener('click', () => lectureGo(+b.dataset.lecGo)));
+    root.querySelectorAll('[data-quiz-opt]').forEach(b => b.addEventListener('click', () => {
       if (lecture.answers[idx]) return;
       stopTTS(); lecture.speaking = false;
       const sel = b.dataset.quizOpt;
@@ -1872,16 +1933,31 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       renderLecture();
       speakText((a.ok ? '答对了。' : '答错了，正确答案是 ' + s.answer + '。') + (s.explain || ''));
     }));
-    const askTa = $('#lec-ask'); if (askTa) askTa.addEventListener('input', () => { lecture.askDraft = askTa.value; });
-    const askBtn = $('#lec-ask-btn'); if (askBtn) askBtn.addEventListener('click', sendLectureAsk);
-    const mic = $('#lec-mic'); if (mic && askTa) mic.addEventListener('click', () => startVoice(mic, askTa, v => { lecture.askDraft = v; }));
-    main.querySelectorAll('[data-lec-replay]').forEach(b => b.addEventListener('click', () => {
-      const last = lecture.followups && lecture.followups[lecture.followups.length - 1];
-      if (last) speakText(explainSpeechText(last.data));
-    }));
+    const askTa = root.querySelector('#lec-ask'); if (askTa) askTa.addEventListener('input', () => { lecture.askDraft = askTa.value; });
+    const askBtn = root.querySelector('#lec-ask-btn'); if (askBtn) askBtn.addEventListener('click', sendLectureAsk);
+    const mic = root.querySelector('#lec-mic'); if (mic && askTa) mic.addEventListener('click', () => startVoice(mic, askTa, v => { lecture.askDraft = v; }));
+    const sideBtn = root.querySelector('#cr-side-btn'); if (sideBtn) sideBtn.addEventListener('click', () => { lecture.sideOpen = lecture.sideOpen === false ? true : false; renderLecture(); });
+    const chatBtn = root.querySelector('#cr-chat-btn'); if (chatBtn) chatBtn.addEventListener('click', () => {
+      lecture.chatOpen = !lecture.chatOpen; renderLecture();
+      if (lecture.chatOpen) setTimeout(() => { const el = document.querySelector('#lec-ask'); if (el) el.focus(); }, 80);
+    });
+    const chatClose = root.querySelector('#cr-chat-close'); if (chatClose) chatClose.addEventListener('click', () => { lecture.chatOpen = false; renderLecture(); });
+    const speed = root.querySelector('#cr-speed'); if (speed) speed.addEventListener('click', () => {
+      const rates = [0.8, 1, 1.2, 1.5];
+      const i = rates.indexOf(ttsRate); ttsRate = rates[(i + 1) % rates.length];
+      speed.textContent = String(ttsRate).replace(/^0\./, '.') + 'x';
+      if (lecture.speaking) { stopTTS(); lecture.speaking = false; lecturePlay(); }
+    });
+    const voice = root.querySelector('#cr-voice'); if (voice) voice.addEventListener('click', () => {
+      ttsOn = !ttsOn; try { localStorage.setItem('cuoti.tts', ttsOn ? '1' : '0'); } catch (e) {}
+      if (!ttsOn) { stopTTS(); lecture.speaking = false; renderLecture(); }
+      else lecturePlay();
+    });
+    const rot = root.querySelector('#cr-rotate'); if (rot) rot.addEventListener('click', () => { tryFullLandscape(); toast('横屏全屏'); });
   }
   function lectureBack() {
     stopTTS();
+    leaveClassroomRoot();
     if (lecture && lecture.from === 'quiz' && session) { view = 'quiz'; nav('quiz'); return; }
     if (lecture) currentConcept = lecture.cid;
     view = 'concept'; nav('concept');
@@ -1939,7 +2015,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="section-title"><h2>更新</h2><span>内容自动更新，不用重装</span></div>
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">检查更新 / 强制刷新</button>
-        <div class="small muted" style="margin-top:8px">点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v35</div>
+        <div class="small muted" style="margin-top:8px">点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v36</div>
       </div>
       <div style="margin:16px 0 8px"><button class="btn ghost block" id="btn-clear">清空我的记录</button></div>`;
     main.innerHTML = html;
@@ -1972,6 +2048,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   document.querySelectorAll('[data-nav]').forEach(b => b.addEventListener('click', () => nav(b.dataset.nav)));
   $('#btn-home').addEventListener('click', () => nav('home'));
   window.addEventListener('hashchange', () => {});
+  window.addEventListener('resize', () => { if (view === 'lecture') setTimeout(fitClassroomRoot, 60); });
+  window.addEventListener('orientationchange', () => { if (view === 'lecture') setTimeout(fitClassroomRoot, 250); });
   nav('home');
 
   // 清掉 Netlify 免费版注入的徽标 iframe（会挡住底部导航）
