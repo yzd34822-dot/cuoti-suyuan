@@ -30,7 +30,7 @@
     if (/有理数|绝对值|相反数|实数/.test(n)) return { kind: 'numberline', mode: 'basic', badge: '2D', hint: '拖动数字，看相反数、绝对值怎么变' };
     if (/一元一次方程|等式性质|去分母/.test(n)) return { kind: 'equation', badge: '2D', hint: '点按钮给两边同时做运算，像天平一样' };
     if (/平方差|完全平方|多项式乘以多项式|单项式乘以|乘法分配律|十字相乘/.test(n)) return { kind: 'algebra', badge: '2D', hint: '拖动 a、b，看面积模型与公式' };
-    if (/分式/.test(n)) return { kind: 'algebra', mode: 'fraction', badge: '2D', hint: '拖动倍数，看分子分母同乘同一个数' };
+    if (/分式/.test(n)) return { kind: 'algebra', mode: 'fraction', badge: '2D', hint: '拖动 k，看分子分母同乘同一个整式（k ≠ 0）' };
     if (/合并同类项/.test(n)) return { kind: 'algebra', mode: 'like', badge: '2D', hint: '拖动系数，看同类项怎么合并' };
     if (/二次根式/.test(n)) return { kind: 'radical', badge: '2D', hint: '拖动数字，看根号化简' };
     return { kind: 'steps', badge: '2D', hint: '按「下一步」看推理过程' };
@@ -723,8 +723,8 @@
       slider(p.controls, 'p', -6, 6, 1, pp, v => { pp = v; draw(); });
       slider(p.controls, 'q', -6, 6, 1, qq, v => { qq = v; draw(); });
     } else if (mode === 'fraction') {
-      slider(p.controls, '分子分母同时乘 k', 1, 5, 1, b, v => { b = v; draw(); });
-      slider(p.controls, 'a', 1, 6, 1, a, v => { a = v; draw(); });
+      slider(p.controls, '分子系数 a', 1, 6, 1, a, v => { a = v; draw(); });
+      slider(p.controls, '分子分母同乘整式 k', 1, 5, 1, b, v => { b = v; draw(); });
     } else {
       slider(p.controls, 'x 的个数 a', 1, 6, 1, a, v => { a = v; draw(); });
       slider(p.controls, 'x 的个数 b', 1, 6, 1, b, v => { b = v; draw(); });
@@ -791,16 +791,23 @@
         ctx.textAlign = 'start';
         p.readout.innerHTML = `常数项 ${pp} × ${qq} = ${pp * qq}，一次项系数 ${pp} + ${qq} = ${pp + qq} → 因式分解为 (x + ${pp})(x + ${qq})`;
       } else if (mode === 'fraction') {
-        ctx.textAlign = 'center'; ctx.font = '26px -apple-system,sans-serif';
-        ctx.fillStyle = '#1e2330';
-        ctx.fillText(`${fmt(a, 0)} × ${b}`, W / 2 - 70, H / 2 - 4); ctx.fillText(`${fmt(a * b, 0)}`, W / 2 + 70, H / 2 - 4);
-        ctx.strokeStyle = '#1e2330'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(W / 2 - 110, H / 2 + 12); ctx.lineTo(W / 2 - 30, H / 2 + 12); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(W / 2 + 30, H / 2 + 12); ctx.lineTo(W / 2 + 110, H / 2 + 12); ctx.stroke();
-        ctx.fillText(`2 × ${b}`, W / 2 - 70, H / 2 + 46); ctx.fillText(`${2 * b}`, W / 2 + 70, H / 2 + 46);
-        ctx.fillStyle = '#c4452e'; ctx.fillText('=', W / 2, H / 2 + 16);
+        ctx.textAlign = 'center';
+        const frac = (cx, num, den, col) => {
+          ctx.fillStyle = col || '#1e2330'; ctx.font = '20px -apple-system,sans-serif';
+          ctx.fillText(num, cx, H / 2 - 14);
+          ctx.strokeStyle = col || '#1e2330'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(cx - 62, H / 2 + 4); ctx.lineTo(cx + 62, H / 2 + 4); ctx.stroke();
+          ctx.fillStyle = col || '#1e2330'; ctx.font = '20px -apple-system,sans-serif';
+          ctx.fillText(den, cx, H / 2 + 34);
+        };
+        frac(W / 2 - 84, `${a}x`, 'x + 1');
+        ctx.fillStyle = '#c4452e'; ctx.font = '22px -apple-system,sans-serif';
+        ctx.fillText('=', W / 2, H / 2 + 10);
+        frac(W / 2 + 84, `${a}x·${b}`, `${b}(x + 1)`, '#c4452e');
+        ctx.fillStyle = '#0f6e64'; ctx.font = '12px -apple-system,sans-serif';
+        ctx.fillText(`k = ${b}（k ≠ 0）　x ≠ −1`, W / 2, H - 16);
         ctx.textAlign = 'start';
-        p.readout.innerHTML = `分式的基本性质：分子分母同乘同一个不为 0 的数，值不变：${a}/2 = (${a}×${b})/(2×${b}) = ${a * b}/${2 * b}`;
+        p.readout.innerHTML = `分式的基本性质：分子、分母同乘（或除以）同一个<b>不等于 0 的整式</b>，分式的值不变。k = ${b} ≠ 0：<br><b>${a}x/(x + 1) = (${a}x·${b})/[${b}(x + 1)]</b>（x ≠ −1，所以 k(x + 1) ≠ 0，分式有意义）`;
       } else {
         // 合并同类项
         const maxN = 8;
@@ -897,35 +904,60 @@
   /* ---------- 相交线与平行线 ---------- */
   function parallel(c, host) {
     const p = panel(host, 280);
-    let ang = 58, pick = 'corr';
+    let ang = 58;
+    let pick = /内错角/.test(c.name || '') ? 'alt' : (/同旁内角/.test(c.name || '') ? 'same' : 'corr');
     const seg = document.createElement('div'); seg.className = 'lab-seg';
-    [['同位角', 'corr'], ['内错角', 'alt'], ['同旁内角', 'same']].forEach(([lab, v]) => { const b = document.createElement('button'); b.textContent = lab; if (v === 'corr') b.classList.add('on'); b.onclick = () => { seg.querySelectorAll('button').forEach(z => z.classList.remove('on')); b.classList.add('on'); pick = v; draw(); }; seg.appendChild(b); });
+    [['同位角', 'corr'], ['内错角', 'alt'], ['同旁内角', 'same']].forEach(([lab, v]) => {
+      const b = document.createElement('button'); b.textContent = lab; if (v === pick) b.classList.add('on');
+      b.onclick = () => { seg.querySelectorAll('button').forEach(z => z.classList.remove('on')); b.classList.add('on'); pick = v; draw(); };
+      seg.appendChild(b);
+    });
     p.controls.appendChild(seg);
     slider(p.controls, '截线角度 θ', 25, 155, 1, ang, v => { ang = v; draw(); });
     function draw() {
       const { W, H } = p.fit(); const ctx = p.ctx; ctx.clearRect(0, 0, W, H);
-      const y1 = H * 0.32, y2 = H * 0.68, cx = W / 2;
-      ctx.strokeStyle = '#1e2330'; ctx.lineWidth = 2;
+      const y1 = H * 0.30, y2 = H * 0.68, cx = W / 2, cy = (y1 + y2) / 2;
+      // 两条平行线
+      ctx.strokeStyle = '#1e2330'; ctx.lineWidth = 1.8;
       ctx.beginPath(); ctx.moveTo(20, y1); ctx.lineTo(W - 20, y1); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(20, y2); ctx.lineTo(W - 20, y2); ctx.stroke();
-      const rad = ang * Math.PI / 180; const dx = Math.cos(rad), dy = Math.sin(rad);
-      const len = H * 0.42;
-      ctx.strokeStyle = '#c4452e'; ctx.beginPath(); ctx.moveTo(cx - dx * len, y1 - dy * (y1 - (y1 - len))); ctx.lineTo(cx + dx * len, y1 + dy * len * 1.15); ctx.stroke();
-      // 更稳妥：直接用直线参数
-      ctx.clearRect(0, 0, W, H);
-      ctx.strokeStyle = '#1e2330'; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.moveTo(20, y1); ctx.lineTo(W - 20, y1); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(20, y2); ctx.lineTo(W - 20, y2); ctx.stroke();
-      ctx.strokeStyle = '#c4452e'; ctx.lineWidth = 1.8;
-      ctx.beginPath(); ctx.moveTo(cx + dx * 130, y1 - dy * 130 * (1 + 0)); ctx.lineTo(cx - dx * 130, y1 + dy * 130); ctx.stroke();
-      // 画交角弧
-      const mark = (yy, a0, a1, col, lab, lx, ly) => { ctx.beginPath(); ctx.arc(cx, yy, 30, a0, a1); ctx.strokeStyle = col; ctx.lineWidth = 2.4; ctx.stroke(); ctx.fillStyle = col; ctx.font = '12px sans-serif'; ctx.fillText(lab, cx + lx, yy + ly); };
-      const a = ang * Math.PI / 180;
-      if (pick === 'corr') { mark(y1, 0, a, '#0f6e64', '∠1', 36, 16); mark(y2, 0, a, '#0f6e64', '∠2', 36, 16); ctx.fillStyle = '#0f6e64'; ctx.fillText('同位角相等：∠1 = ∠2', 20, H - 14); }
-      else if (pick === 'alt') { mark(y1, Math.PI, Math.PI + a, '#7a4fb5', '∠1', -42, 16); mark(y2, 0, a, '#7a4fb5', '∠2', 36, 16); ctx.fillStyle = '#7a4fb5'; ctx.fillText('内错角相等：∠1 = ∠2', 20, H - 14); }
-      else { mark(y1, 0, a, '#d98a2b', '∠1', 36, 16); mark(y2, Math.PI, Math.PI + a, '#d98a2b', '∠2', -42, 16); ctx.fillStyle = '#b06f0f'; ctx.fillText('同旁内角互补：∠1 + ∠2 = 180°', 20, H - 14); }
-      ctx.fillStyle = '#1e2330'; ctx.font = '12px sans-serif'; ctx.fillText('两直线平行', 24, y1 - 8); ctx.fillText('两直线平行', 24, y2 - 8);
-      p.readout.innerHTML = '截线 θ = ' + fmt(ang, 0) + '°。两直线平行时：同位角相等、内错角相等、同旁内角互补。';
+      // 截线：方向角 θ（0° 向右、90° 向下）
+      const th = ang * Math.PI / 180, ux = Math.cos(th), uy = Math.sin(th);
+      const t1 = (y1 - cy) / uy, t2 = (y2 - cy) / uy;
+      const x1 = cx + ux * t1, x2 = cx + ux * t2;
+      const ext = Math.min((H * 0.42) / Math.max(0.25, uy), 260);
+      ctx.strokeStyle = '#c4452e'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(cx - ux * ext, cy - uy * ext); ctx.lineTo(cx + ux * ext, cy + uy * ext); ctx.stroke();
+      // 画角弧（从 a0 顺时针到 a1），标签放在角平分线方向
+      const mark = (px, py, a0, a1, col, lab) => {
+        ctx.beginPath(); ctx.arc(px, py, 25, a0, a1); ctx.strokeStyle = col; ctx.lineWidth = 2.6; ctx.stroke();
+        const mid = (a0 + a1) / 2;
+        ctx.fillStyle = col; ctx.font = '12px -apple-system,sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(lab, px + Math.cos(mid) * 40, py + Math.sin(mid) * 40 + 4); ctx.textAlign = 'start';
+      };
+      const up = th + Math.PI; // 向上方射线（-u）的方向角，范围 180°~360°
+      if (pick === 'corr') {
+        // 同位角：两个交点都在右上方那一块
+        mark(x1, y1, up, Math.PI * 2, '#0f6e64', '∠1');
+        mark(x2, y2, up, Math.PI * 2, '#0f6e64', '∠2');
+        ctx.fillStyle = '#0f6e64'; ctx.font = '13px -apple-system,sans-serif'; ctx.fillText('同位角相等：∠1 = ∠2', 20, H - 12);
+      } else if (pick === 'alt') {
+        // 内错角：上交点左下方 + 下交点右上方
+        mark(x1, y1, th, Math.PI, '#7a4fb5', '∠1');
+        mark(x2, y2, up, Math.PI * 2, '#7a4fb5', '∠2');
+        ctx.fillStyle = '#7a4fb5'; ctx.font = '13px -apple-system,sans-serif'; ctx.fillText('内错角相等：∠1 = ∠2', 20, H - 12);
+      } else {
+        // 同旁内角：上交点左下方 + 下交点左上方
+        mark(x1, y1, th, Math.PI, '#d98a2b', '∠1');
+        mark(x2, y2, Math.PI, up, '#d98a2b', '∠2');
+        ctx.fillStyle = '#b06f0f'; ctx.font = '13px -apple-system,sans-serif'; ctx.fillText('同旁内角互补：∠1 + ∠2 = 180°', 20, H - 12);
+      }
+      ctx.fillStyle = '#1e2330'; ctx.font = '12px -apple-system,sans-serif';
+      ctx.fillText('两直线平行', 24, y1 - 8); ctx.fillText('两直线平行', 24, y2 - 8);
+      const d1 = Math.round(180 - ang), d2 = pick === 'same' ? Math.round(ang) : d1;
+      p.readout.innerHTML = pick === 'same'
+        ? `截线 θ = ${fmt(ang, 0)}°。两直线平行时同旁内角互补：∠1 = ${d1}°，∠2 = ${d2}°，∠1 + ∠2 = 180°。`
+        : `截线 θ = ${fmt(ang, 0)}°。两直线平行时${pick === 'corr' ? '同位角' : '内错角'}相等：∠1 = ∠2 = ${d1}°。`;
     }
     draw();
   }
