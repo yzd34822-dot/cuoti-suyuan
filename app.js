@@ -163,6 +163,17 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     window.scrollTo({ top: 0 });
   }
 
+  async function forceUpdate() {
+    const btn = $('#btnForceUpdate');
+    if (btn) { btn.disabled = true; btn.textContent = '正在更新…'; }
+    try {
+      const regs = navigator.serviceWorker ? await navigator.serviceWorker.getRegistrations() : [];
+      await Promise.all(regs.map(r => r.unregister()));
+    } catch (e) {}
+    try { if (window.caches) { const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k))); } } catch (e) {}
+    location.replace(location.pathname + '?u=' + Date.now());
+  }
+
   /* ---------- 首页 ---------- */
   function gradeStats(g) {
     const qs = D.questions.filter(q => q.grade === g);
@@ -1260,6 +1271,11 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       </div>`;
     });
     html += `</div>
+      <div class="section-title"><h2>更新</h2><span>内容自动更新，不用重装</span></div>
+      <div class="card" style="padding:13px 15px 14px">
+        <button class="btn primary block" id="btnForceUpdate">检查更新 / 强制刷新</button>
+        <div class="small muted" style="margin-top:8px">点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v27</div>
+      </div>
       <div style="margin:16px 0 8px"><button class="btn ghost block" id="btn-clear">清空我的记录</button></div>`;
     main.innerHTML = html;
     main.querySelectorAll('[data-cid]').forEach(b => b.addEventListener('click', () => showConcept(b.dataset.cid)));
@@ -1279,6 +1295,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       if (!confirm('清空所有做题记录和卡点？')) return;
       store = { records: [], mastery: {} }; saveStore(store); renderMe(); toast('已清空');
     });
+    const upBtn = $('#btnForceUpdate'); if (upBtn) upBtn.addEventListener('click', forceUpdate);
   }
 
   /* ---------- 启动 ---------- */
