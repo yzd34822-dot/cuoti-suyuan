@@ -25,10 +25,29 @@ try { if (localStorage.getItem('cuoti.tts') === '0') ttsOn = false; } catch (e) 
 let ttsQueue = [], ttsToken = 0, ttsAudio = null;
 function stopTTS() { ttsToken++; ttsQueue = []; if (ttsAudio) { try { ttsAudio.pause(); } catch (e) {} ttsAudio = null; } }
 function ttsCleanText(t) {
-  return String(t || '')
-    .replace(/²/g, '的平方').replace(/³/g, '的立方').replace(/√/g, '根号').replace(/×/g, '乘').replace(/·/g, '乘').replace(/÷/g, '除以')
-    .replace(/±/g, '正负').replace(/≤/g, '小于等于').replace(/≥/g, '大于等于').replace(/≠/g, '不等于').replace(/∠/g, '角').replace(/△/g, '三角形')
-    .replace(/π/g, '派').replace(/°/g, '度').replace(/["“”]/g, '').replace(/\n+/g, '，').replace(/\s+/g, ' ').trim();
+  let x = String(t || '');
+  x = x.replace(/\*\*|`|#+/g, ' ');
+  x = x.replace(/\^2/g, '的平方').replace(/\^3/g, '的立方');
+  x = x.replace(/²/g, '的平方').replace(/³/g, '的立方');
+  x = x.replace(/√/g, '根号').replace(/±/g, '正负').replace(/∓/g, '负正');
+  x = x.replace(/≤/g, '小于等于').replace(/≥/g, '大于等于').replace(/≠/g, '不等于').replace(/≈/g, '约等于');
+  x = x.replace(/×/g, '乘').replace(/·/g, '乘').replace(/÷/g, '除以');
+  x = x.replace(/[【】\[\]｛｝{}]/g, '括号').replace(/[（）()]/g, '括号');
+  x = x.replace(/∠/g, '角').replace(/△/g, '三角形').replace(/π/g, '派').replace(/°/g, '度');
+  x = x.replace(/：/g, '，').replace(/;/g, '；').replace(/,/g, '，');
+  x = x.replace(/[−–—]/g, '-');
+  // 负号：出现在开头/左括号/等号/运算符/逗号后面且紧跟数字 → 读“负”
+  x = x.replace(/(^|[（(，,=+\-×÷\s])-(?=\d)/g, '$1负');
+  // 加减乘除、等号、不等号
+  x = x.replace(/\s*\+\s*/g, '加').replace(/\s*=\s*/g, '等于');
+  x = x.replace(/-/g, '减').replace(/\s*\/\s*/g, '除以');
+  x = x.replace(/</g, '小于').replace(/>/g, '大于');
+  // 括号读出来，并留一点停顿
+  x = x.replace(/括号/g, '，括号，');
+  x = x.replace(/["“”‘’]/g, '').replace(/\s+/g, ' ');
+  x = x.replace(/，{2,}/g, '，').replace(/^[，\s]+|[，\s]+$/g, '');
+  x = x.replace(/\n+/g, '。');
+  return x.trim();
 }
 function splitForTts(text, maxLen) {
   const segs = []; let cur = '';
@@ -656,62 +675,80 @@ const $ = (sel, root) => (root || document).querySelector(sel);
 
   function startVoice(btn, ta, onUpdate) {
     let active = false, cleanupFn = null;
-    const setBtn = (on) => { btn.classList.toggle('rec', on); btn.textContent = on ? '● 正在听…点我停' : '🎤 说'; };
+    const setBtn = (on, label) => { btn.classList.toggle('rec', on); btn.textContent = label || (on ? '● 正在听…说完自动停' : '🎤 说'); };
     const begin = async () => {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('当前环境不支持麦克风，直接打字吧'); return; }
       active = true; setBtn(true);
-      let ws = null, ac = null, proc = null, stream = null, seq = 0, buf = [], bufLen = 0, finalText = '';
+      let ws = null, ac = null, proc = null, stream = null, seq = 0, pcmBuf = [], wsReady = false;
+      let voiced = false, lastVoiceAt = 0, finishing = false, finalText = '';
       const baseText = ta.value || '';
+      const sendPcm = (pcm16) => {
+        if (!ws || ws.readyState !== 1) return;
+        const frame = {};
+        if (seq === 0) { frame.common = { app_id: XF_CFG.appid }; frame.business = { language: 'zh_cn', domain: 'iat', accent: 'mandarin', vad_eos: 1000, ptt: 1 }; }
+        frame.data = { status: seq === 0 ? 0 : 1, format: 'audio/L16;rate=16000', encoding: 'raw', audio: base64Pcm(pcm16) };
+        try { ws.send(JSON.stringify(frame)); seq++; } catch (e) {}
+      };
       const cleanup = () => {
-        if (!active) return;
+        if (!active && !stream) return;
         active = false; cleanupFn = null; setBtn(false);
         try { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ data: { status: 2, format: 'audio/L16;rate=16000', encoding: 'raw', audio: '' } })); } catch (e) {}
-        try { if (ws) { ws.onclose = null; ws.close(); } } catch (e) {}
         try { if (proc) proc.disconnect(); } catch (e) {}
-        try { if (ac) ac.close(); } catch (e) {}
         try { if (stream) stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+        setTimeout(() => {
+          try { if (ws) { ws.onclose = null; ws.close(); } } catch (e) {}
+          try { if (ac) ac.close(); } catch (e) {}
+        }, 900);
         if (onUpdate) onUpdate(ta.value);
       };
-      cleanupFn = cleanup;
+      const finish = () => { if (finishing) return; finishing = true; cleanup(); };
+      cleanupFn = finish;
+
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        if (!active) { stream.getTracks().forEach(t => t.stop()); return; }
-        const url = await xfAuthUrl();
+        // 麦克风和鉴权并行，少等一截
+        const [streamRes, url] = await Promise.all([navigator.mediaDevices.getUserMedia({ audio: true }), xfAuthUrl()]);
+        stream = streamRes;
+        if (!active) return;
+        const AC = window.AudioContext || window.webkitAudioContext;
+        ac = new AC();
+        const src = ac.createMediaStreamSource(stream);
+        proc = ac.createScriptProcessor(2048, 1, 1);
+        proc.onaudioprocess = e => {
+          if (!active) return;
+          const data = e.inputBuffer.getChannelData(0);
+          // 音量判断（静音自动停）
+          let sum = 0; for (let i = 0; i < data.length; i += 8) sum += data[i] * data[i];
+          const rms = Math.sqrt(sum / Math.ceil(data.length / 8));
+          if (rms > 0.012) { voiced = true; lastVoiceAt = Date.now(); }
+          const input = downsampleTo16k(data, ac.sampleRate);
+          const pcm = floatTo16BitPCM(input);
+          for (let i = 0; i < pcm.length; i++) pcmBuf.push(pcm[i]);
+          if (wsReady) {
+            while (pcmBuf.length >= 1280) { sendPcm(new Int16Array(pcmBuf.splice(0, 1280))); }
+          }
+          if (voiced && Date.now() - lastVoiceAt > 1100) finish();
+          if (pcmBuf.length > 16000 * 30) finish();
+        };
+        src.connect(proc); proc.connect(ac.destination);
+
         ws = new WebSocket(url); ws.binaryType = 'arraybuffer';
         ws.onopen = () => {
-          try {
-            const AC = window.AudioContext || window.webkitAudioContext;
-            ac = new AC();
-            const src = ac.createMediaStreamSource(stream);
-            proc = ac.createScriptProcessor(2048, 1, 1);
-            proc.onaudioprocess = e => {
-              if (!ws || ws.readyState !== 1) return;
-              const input = downsampleTo16k(e.inputBuffer.getChannelData(0), ac.sampleRate);
-              const pcm = floatTo16BitPCM(input);
-              for (let i = 0; i < pcm.length; i++) buf.push(pcm[i]);
-              bufLen += pcm.length;
-              while (bufLen >= 1280) {
-                const slice = new Int16Array(buf.slice(0, 1280)); buf = buf.slice(1280); bufLen -= 1280;
-                const frame = {};
-                if (seq === 0) { frame.common = { app_id: XF_CFG.appid }; frame.business = { language: 'zh_cn', domain: 'iat', accent: 'mandarin', vad_eos: 1000, ptt: 1 }; }
-                frame.data = { status: seq === 0 ? 0 : 1, format: 'audio/L16;rate=16000', encoding: 'raw', audio: base64Pcm(slice) };
-                ws.send(JSON.stringify(frame)); seq++;
-              }
-            };
-            src.connect(proc); proc.connect(ac.destination);
-          } catch (e) { toast('音频启动失败'); cleanup(); }
+          wsReady = true;
+          // 先把连接期间说的话补发过去
+          while (pcmBuf.length >= 1280) { sendPcm(new Int16Array(pcmBuf.splice(0, 1280))); }
         };
         ws.onmessage = ev => {
           try {
             const d = JSON.parse(ev.data);
-            if (d.code !== 0) { toast('识别出错：' + (d.message || d.code)); cleanup(); return; }
+            if (d.code !== 0) { toast('识别出错：' + (d.message || d.code)); finish(); return; }
             const r = d.data && d.data.result; if (!r) return;
             let txt = ''; (r.ws || []).forEach(w => (w.cw || []).forEach(c => txt += c.w));
             if (txt) { finalText += txt; ta.value = baseText + finalText; if (onUpdate) onUpdate(ta.value); }
+            if (d.data && d.data.status === 2) { btn.textContent = '✓ 完成'; }
           } catch (e) {}
         };
-        ws.onerror = () => { toast('语音识别连接失败，打字也行'); cleanup(); };
-        ws.onclose = () => { if (active) cleanup(); };
+        ws.onerror = () => { toast('语音识别连接失败，打字也行'); finish(); };
+        ws.onclose = () => { if (active) finish(); };
       } catch (e) {
         toast(e && e.name === 'NotAllowedError' ? '没有麦克风权限，请在系统设置里允许' : '麦克风启动失败，打字也行');
         cleanup();
