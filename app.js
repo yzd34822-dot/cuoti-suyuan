@@ -22,11 +22,16 @@
 const TTS_URL = 'https://cantogo-hk.netlify.app/api/tts';
 let ttsOn = true;
 try { if (localStorage.getItem('cuoti.tts') === '0') ttsOn = false; } catch (e) {}
-let ttsQueue = [], ttsToken = 0, ttsAudio = null;
-function stopTTS() { ttsToken++; ttsQueue = []; if (ttsAudio) { try { ttsAudio.pause(); } catch (e) {} ttsAudio = null; } }
+let ttsQueue = [], ttsToken = 0, ttsAudio = null, ttsCancel = null;
+function stopTTS() {
+  ttsToken++; ttsQueue = [];
+  if (ttsCancel) { try { ttsCancel(); } catch (e) {} ttsCancel = null; }
+  if (ttsAudio) { try { ttsAudio.onended = null; ttsAudio.onerror = null; ttsAudio.pause(); } catch (e) {} ttsAudio = null; }
+}
 function ttsCleanText(t) {
   let x = String(t || '');
   x = x.replace(/\*\*|`|#+/g, ' ');
+  x = x.replace(/＋/g, '+').replace(/－/g, '-').replace(/＝/g, '=').replace(/／/g, '/');
   x = x.replace(/\^2/g, '的平方').replace(/\^3/g, '的立方');
   x = x.replace(/²/g, '的平方').replace(/³/g, '的立方');
   x = x.replace(/√/g, '根号').replace(/±/g, '正负').replace(/∓/g, '负正');
@@ -60,11 +65,11 @@ function splitForTts(text, maxLen) {
   return segs;
 }
 let lastSpokenText = '';
-async function speakText(text) {
+async function speakText(text, onDone) {
   stopTTS();
   if (!ttsOn) return;
   const clean = ttsCleanText(text);
-  if (!clean) return;
+  if (!clean) { if (onDone) onDone(); return; }
   lastSpokenText = text;
   const segs = splitForTts(clean, 140);
   const token = ++ttsToken;
@@ -74,20 +79,30 @@ async function speakText(text) {
       const r = await fetch(TTS_URL + '?lang=zh&text=' + encodeURIComponent(segs[i]));
       if (!r.ok) throw new Error('TTS HTTP ' + r.status);
       const blob = await r.blob();
+      if (token !== ttsToken) return;
       const url = URL.createObjectURL(blob);
+      if (token !== ttsToken) { URL.revokeObjectURL(url); return; }
       await new Promise((res, rej) => {
         const a = new Audio(url); ttsAudio = a;
-        a.onended = () => { URL.revokeObjectURL(url); res(); };
-        a.onerror = () => { URL.revokeObjectURL(url); rej(new Error('音频播放失败')); };
+        let settled = false;
+        const finish = () => { if (settled) return; settled = true; if (ttsCancel === cancel) ttsCancel = null; if (ttsAudio === a) ttsAudio = null; res(); };
+        const cancel = () => { a.onended = null; a.onerror = null; try { a.pause(); } catch (e) {} URL.revokeObjectURL(url); finish(); };
+        ttsCancel = cancel;
+        a.onended = () => { URL.revokeObjectURL(url); finish(); };
+        a.onerror = () => { URL.revokeObjectURL(url); if (ttsCancel === cancel) ttsCancel = null; if (ttsAudio === a) ttsAudio = null; if (!settled) { settled = true; rej(new Error('音频播放失败')); } };
+        if (token !== ttsToken) { cancel(); return; }
         const pr = a.play();
-        if (pr && pr.catch) pr.catch(rej);
+        if (pr && pr.catch) pr.catch((e) => { if (settled) return; settled = true; rej(e); });
       });
+      if (token !== ttsToken) return;
     } catch (e) {
+      if (token !== ttsToken) return;
       console.warn('TTS 失败', e);
       if (i === 0) toast('朗读加载失败：' + (e.message || e));
       return;
     }
   }
+  if (token === ttsToken && onDone) onDone();
 }
 function slideSpeechText(p, idx) {
   if (!p) return '';
@@ -183,6 +198,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   const main = $('#main');
   let view = 'home';
   let session = null;
+  let lecture = null;
   let sheetOpen = false;
 
   function toast(msg) {
@@ -210,6 +226,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     else if (v === 'concept') renderConcept();
     else if (v === 'photo') renderPhoto();
     else if (v === 'quiz') renderQuiz();
+    else if (v === 'lecture') renderLecture();
     window.scrollTo({ top: 0 });
   }
 
@@ -451,6 +468,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         </div>
         <button class="link-btn" id="btn-open-think">${session.thinkOpen ? '收起思路输入' : '✍️ 我想说说我的思路，帮我找卡点 →'}</button>`;
       }
+      const pcid = primaryConcept(q); const pc = pcid && byId[pcid];
+      if (pc) html += `<button class="btn primary block" data-lecture-cid="${pcid}" style="margin-top:10px">🎬 听「${esc(pc.name)}」整节网课课件（推荐）</button>`;
       if (session.thinkOpen) {
         html += `<div class="think">
           <h3>你是怎么想的？</h3>
@@ -520,6 +539,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const followBtn = $('#btn-follow'); if (followBtn) followBtn.addEventListener('click', sendFollowup);
     const micFollow = $('#btn-mic-follow');
     if (micFollow && follow) micFollow.addEventListener('click', () => startVoice(micFollow, follow, v => { session.followupDraft = v; }));
+    main.querySelectorAll('[data-lecture-cid]').forEach(b => b.addEventListener('click', () => openLecture(b.dataset.lectureCid)));
     const openThink = $('#btn-open-think'); if (openThink) openThink.addEventListener('click', () => { session.thinkOpen = !session.thinkOpen; renderQuiz(); });
     const nextThink = $('#btn-next-think'); if (nextThink) nextThink.addEventListener('click', goNext);
     const analyzeBtn = $('#btn-analyze'); if (analyzeBtn) analyzeBtn.addEventListener('click', () => {
@@ -1246,7 +1266,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="q-actions" style="margin-top:14px">
         <button class="btn ghost" id="cp-map">看全部知识点</button>
         <button class="btn primary" id="cp-practice">只练这个概念</button>
-      </div>`;
+      </div>
+      <button class="btn primary block" id="cp-lecture" style="margin-top:10px">🎬 先听这一节互动课件（讲整个知识点）</button>`;
     main.innerHTML = html;
     window.scrollTo({ top: 0 });
     const host = $('#lab-host');
@@ -1254,6 +1275,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     $('#cp-back').addEventListener('click', () => nav('map'));
     $('#cp-map').addEventListener('click', () => nav('map'));
     main.querySelectorAll('[data-jump]').forEach(b => b.addEventListener('click', () => { currentConcept = b.dataset.jump; renderConcept(); }));
+    const cpLec = $('#cp-lecture'); if (cpLec) cpLec.addEventListener('click', () => openLecture(c.id));
     $('#cp-practice').addEventListener('click', () => {
       const pool = D.questions.filter(q => primaryConcept(q) === c.id || Object.keys(q.concepts || {}).includes(c.id));
       if (!pool.length) { toast('这个概念的题还在补'); return; }
@@ -1502,6 +1524,276 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     photo.busy = ''; renderPhoto();
   }
 
+  /* ---------- 知识点·整节互动课件（网课模式） ---------- */
+  const LECTURE_SYS = '你是一位擅长做初中数学网课的课件老师。请围绕一个知识点制作一节完整的互动课件（不是只讲一道题）。要求：1. 8 到 10 页，顺序参考：封面（这一节学什么）/ 为什么要学、核心概念或公式 / 方法步骤 / 典型例题（完整演示思路）/ 易错点 / 小结；中间穿插至少 2 页随堂练习。2. 每页 kind 为 "slide" 或 "quiz"。slide 页字段：tag（如 知识讲解/方法/例题/易错/小结）、title、lines（1-4 条，像老师讲课的口语，讲清为什么、怎么做，不要只丢结论）、formula（这一页的关键式子，可留空字符串）。quiz 页字段：tag 写"随堂练"、title、question（选择题题干）、options（4 个选项，不要带 A. 前缀）、answer（"A"/"B"/"C"/"D"）、explain（为什么选它、易错在哪）。3. 难度符合所在年级，不要超纲；公式必须正确；数学符号用 Unicode（² ³ √ ≤ ≥ ≠ π ° ∠ △ ∽ × ÷），禁止 LaTeX 和反斜杠。4. 讲解要具体、有例子，不要重复空话。只输出合法 JSON（每个字段只写值，不要重复字段名）：{"title":"这一节的标题","slides":[...]}。';
+  const LECTURE_ASK_SYS = '你是一位耐心的初中数学网课老师。学生正在看一份知识点课件，看到某一页时提出了疑问。请先自己把相关问题算清楚，再结合他正在看的那一页，用更简单、更具体的方式再讲一遍（可以举例子、换一种说法、指出他可能混淆的地方）；不要直接跳过。只输出合法 JSON（每个字段只写值，不要重复字段名）：{"summary":"一句话回答","steps":[{"title":"","detail":""}],"key":"","pitfall":"","hint":""}。数学符号用 Unicode。';
+  const LEC_KEY = 'cuoti.lectures';
+  function lecCache() { try { const o = JSON.parse(localStorage.getItem(LEC_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
+  function saveLecCache(cid, title, slides) {
+    try {
+      const o = lecCache(); o[cid] = { title, slides, ts: Date.now() };
+      const arr = Object.entries(o).sort((a, b) => (b[1].ts || 0) - (a[1].ts || 0)).slice(0, 12);
+      localStorage.setItem(LEC_KEY, JSON.stringify(Object.fromEntries(arr)));
+    } catch (e) {}
+  }
+  function cleanLecture(d, c) {
+    if (!d || typeof d !== 'object') return null;
+    const slides = [];
+    (Array.isArray(d.slides) ? d.slides : []).forEach(raw => {
+      if (!raw || typeof raw !== 'object') return;
+      if (raw.kind === 'quiz' || raw.question || (Array.isArray(raw.options) && raw.options.length)) {
+        const q = String(raw.question || raw.title || '').trim();
+        const opts = (Array.isArray(raw.options) ? raw.options : []).map(o => String(o == null ? '' : o).replace(/^\s*[A-D][\.、:：)）\s]+/, '').trim()).filter(Boolean);
+        const ans = String(raw.answer || '').trim().toUpperCase()[0];
+        if (q.length < 4 || opts.length !== 4 || !'ABCD'.includes(ans)) return;
+        slides.push({ kind: 'quiz', tag: String(raw.tag || '随堂练').trim().slice(0, 12), title: String(raw.title || '随堂练').trim().slice(0, 60), question: q, options: opts, answer: ans, explain: String(raw.explain || '').trim() });
+      } else {
+        const lines = Array.isArray(raw.lines) ? raw.lines.map(x => String(x == null ? '' : x).trim()).filter(Boolean).slice(0, 4) : (raw.body ? [String(raw.body).trim()] : []);
+        const title = String(raw.title || '').trim();
+        if (!title && !lines.length) return;
+        slides.push({ kind: 'slide', tag: String(raw.tag || '讲解').trim().slice(0, 12), title: title.slice(0, 80), lines, formula: String(raw.formula || '').trim() });
+      }
+    });
+    if (slides.length < 3) return null;
+    return { title: String(d.title || c.name || '知识点课件').slice(0, 60), slides: slides.slice(0, 14) };
+  }
+  async function askLesson(system, user) {
+    if (!dsEnabled()) throw new Error('no deepseek');
+    return await dsChat(system, user, 6000);
+  }
+  function localLecture(c) {
+    const qs = D.questions.filter(q => Object.keys(q.concepts || {}).includes(c.id));
+    const choice = qs.find(q => q.type === 'choice' && (q.options || []).length === 4);
+    const exs = qs.filter(q => !choice || q.id !== choice.id).slice(0, 2);
+    const pre = (c.prereq || []).map(id => byId[id] && byId[id].name).filter(Boolean);
+    const slides = [];
+    slides.push({ kind: 'slide', tag: '封面', title: c.name, lines: [c.desc || ('这一节学 ' + c.name), (c.ref || '') + (pre.length ? ' · 前置：' + pre.join('、') : '')].filter(Boolean), formula: '' });
+    slides.push({ kind: 'slide', tag: '知识讲解', title: '先把概念说清楚', lines: [c.desc || '', '看到「' + c.name + '」先想：它解决什么问题？需要哪些条件？'].filter(Boolean), formula: '' });
+    exs.forEach((q, i) => {
+      const lines = [q.stem];
+      if (q.type === 'choice' && q.options) lines.push(q.options.map((o, j) => 'ABCD'[j] + '. ' + o).join('  '));
+      lines.push('答案：' + q.answer + '。' + (q.explain || ''));
+      slides.push({ kind: 'slide', tag: '例题', title: '例题 ' + (i + 1), lines: lines.slice(0, 4), formula: '' });
+    });
+    if (choice) slides.push({ kind: 'quiz', tag: '随堂练', title: '随堂练', question: choice.stem, options: choice.options.slice(0, 4), answer: choice.answer, explain: choice.explain || '' });
+    slides.push({ kind: 'slide', tag: '小结', title: '一句话记住', lines: [c.desc || c.name, c.ref ? ('回看教材：' + c.ref) : ''].filter(Boolean), formula: '' });
+    return { title: c.name, slides };
+  }
+  function lectureText(s) {
+    if (!s) return '';
+    if (s.kind === 'quiz') {
+      const opts = (s.options || []).map((o, i) => 'ABCD'[i] + '，' + o).join('。');
+      return '随堂练。' + (s.question || '') + '。' + opts + '。';
+    }
+    const parts = [];
+    if (s.tag) parts.push(s.tag + '。');
+    if (s.title) parts.push(s.title + '。');
+    (s.lines || []).forEach(l => parts.push(l));
+    if (s.formula) parts.push('式子：' + s.formula);
+    return parts.join('');
+  }
+  function openLecture(cid) {
+    const c = byId[cid]; if (!c) return;
+    stopTTS();
+    const cache = lecCache()[cid];
+    const from = view;
+    lecture = { cid, from, title: (cache && cache.title) || c.name, slides: cache ? cache.slides : [], idx: 0, loading: !cache, error: '', answers: {}, auto: true, speaking: false, askDraft: '', followups: [], askBusy: false };
+    view = 'lecture'; nav('lecture');
+    if (cache) { setTimeout(() => { if (lecture && lecture.cid === cid && ttsOn) lecturePlay(); }, 200); return; }
+    (async () => {
+      let lec = null, source = 'ai';
+      try {
+        const msg = `知识点：${c.name}\n年级/章节：${c.ref || c.grade || ''}\n概念说明：${c.desc || ''}\n请围绕这个知识点制作一整个知识点的互动课件（含随堂练习），输出 JSON。`;
+        const d = await askLesson(LECTURE_SYS, msg);
+        lec = cleanLecture(d, c);
+        if (!lec) throw new Error('返回的课件格式不对');
+      } catch (e) {
+        console.warn('AI 课件生成失败，用题库整理本地课件', e);
+        lec = localLecture(c); source = 'local';
+      }
+      if (!lecture || lecture.cid !== cid) return;
+      if (!lec || !lec.slides || lec.slides.length < 2) {
+        lecture.loading = false; lecture.error = '没有生成出可用的课件，请稍后再试'; renderLecture(); return;
+      }
+      lecture.title = lec.title; lecture.slides = lec.slides; lecture.loading = false; lecture.source = source;
+      saveLecCache(cid, lec.title, lec.slides);
+      renderLecture();
+      if (ttsOn) lecturePlay();
+    })();
+  }
+  function lecturePlay() {
+    if (!lecture || view !== 'lecture' || !lecture.slides || !lecture.slides.length) return;
+    lecture.idx = Math.min(Math.max(0, lecture.idx || 0), lecture.slides.length - 1);
+    const s = lecture.slides[lecture.idx];
+    if (!ttsOn) { ttsOn = true; try { localStorage.setItem('cuoti.tts', '1'); } catch (e) {} }
+    stopTTS();
+    lecture.speaking = true;
+    const pb = $('#lec-play'); if (pb) pb.textContent = '⏸ 暂停';
+    const lecAt = lecture, idxAt = lecture.idx;
+    speakText(lectureText(s), () => {
+      if (lecture !== lecAt || lecture.idx !== idxAt || !lecture) return;
+      lecture.speaking = false;
+      const cur = lecture.slides[lecture.idx];
+      const blocked = cur && cur.kind === 'quiz' && !lecture.answers[lecture.idx];
+      if (lecture.auto && !blocked && lecture.idx < lecture.slides.length - 1) {
+        lectureGo(lecture.idx + 1);
+      } else { const b = $('#lec-play'); if (b) b.textContent = '▶ 朗读这页'; }
+    });
+  }
+  function lectureGo(n) {
+    if (!lecture || !lecture.slides || !lecture.slides.length) return;
+    n = Math.min(Math.max(0, n), lecture.slides.length - 1);
+    stopTTS(); lecture.speaking = false; lecture.idx = n; renderLecture();
+    if (ttsOn) lecturePlay(); else { const pb = $('#lec-play'); if (pb) pb.textContent = '▶ 朗读这页'; }
+  }
+  async function sendLectureAsk() {
+    if (!lecture || lecture.askBusy) return;
+    const ta = $('#lec-ask'); if (ta) lecture.askDraft = ta.value;
+    const ask = (lecture.askDraft || '').trim();
+    if (!ask) { toast('先写/说一下你哪里不懂'); return; }
+    stopTTS(); lecture.speaking = false;
+    lecture.askBusy = true; renderLecture();
+    try {
+      const c = byId[lecture.cid] || {};
+      const s = lecture.slides[lecture.idx];
+      const msg = `课件《${lecture.title}》（知识点：${c.name || ''}，${c.ref || ''}）\n当前第 ${lecture.idx + 1} / ${lecture.slides.length} 页：\n${lectureText(s)}\n\n学生的疑问：「${ask}」\n请针对这个疑问再讲一遍，输出 JSON。`;
+      const d = await askAI(LECTURE_ASK_SYS, msg, 1400);
+      if (!d || typeof d !== 'object') throw new Error('bad');
+      const data = { summary: String(d.summary || ''), steps: (Array.isArray(d.steps) ? d.steps : []).slice(0, 6).map(x => ({ title: String(x.title || ''), detail: String(x.detail || '') })), key: String(d.key || ''), pitfall: String(d.pitfall || ''), hint: String(d.hint || '') };
+      if (!lecture) return;
+      lecture.followups.push({ q: ask, page: lecture.idx + 1, data });
+      lecture.askDraft = '';
+      speakText(explainSpeechText(data));
+    } catch (e) { toast('老师再讲失败，稍后再试'); }
+    if (!lecture) return;
+    lecture.askBusy = false; renderLecture();
+  }
+  function renderLecture() {
+    if (!lecture) { nav('home'); return; }
+    const c = byId[lecture.cid] || { name: lecture.title || '', ref: '', desc: '' };
+    const slides = lecture.slides || [];
+    const idx = Math.min(Math.max(0, lecture.idx || 0), Math.max(0, slides.length - 1));
+    const s = slides[idx];
+    let html = `<div class="lec-head">
+        <button class="small muted" id="lec-back">‹ 返回</button>
+        <div class="lec-head-mid"><b class="serif">${esc(lecture.title || c.name)}</b><span class="small muted">${esc(c.ref || '')} · ${lecture.source === 'local' ? '题库精讲课件' : 'AI 互动课件'}</span></div>
+      </div>`;
+    if (lecture.loading) {
+      html += `<div class="card fade" style="padding:22px 16px;margin-top:12px;text-align:center">
+        <div class="loading" style="justify-content:center"><span class="dotsp"><i></i><i></i><i></i></span> AI 老师正在备课…</div>
+        <div class="small muted" style="margin-top:10px">正在围绕「${esc(c.name)}」制作整节课件（讲解 + 例题 + 随堂练习）</div>
+      </div>`;
+      main.innerHTML = html; window.scrollTo({ top: 0 });
+      $('#lec-back').addEventListener('click', () => lectureBack());
+      return;
+    }
+    if (lecture.error) {
+      html += `<div class="card" style="padding:16px;margin-top:12px">
+        <div class="q-feedback bad"><b>没做成课件</b>${esc(lecture.error)}</div>
+        <div class="q-actions" style="margin-top:10px">
+          <button class="btn ghost" id="lec-back2">返回</button>
+          <button class="btn primary" id="lec-retry">再试一次</button>
+        </div>
+      </div>`;
+      main.innerHTML = html; window.scrollTo({ top: 0 });
+      $('#lec-back').addEventListener('click', () => lectureBack());
+      $('#lec-back2').addEventListener('click', () => lectureBack());
+      $('#lec-retry').addEventListener('click', () => { const cid = lecture.cid; delete lecCache()[cid]; openLecture(cid); });
+      return;
+    }
+    html += `<div class="lec-progress"><i style="width:${((idx + 1) / slides.length * 100).toFixed(1)}%"></i></div>`;
+    if (s.kind === 'quiz') {
+      const ans = lecture.answers[idx];
+      html += `<div class="card lec-stage is-quiz fade">
+        <div class="lec-stage-head"><span class="lec-tag">${esc(s.tag || '随堂练')}</span><span class="lec-page">${idx + 1} / ${slides.length}</span></div>
+        ${s.title ? `<h2 class="lec-title">${esc(s.title)}</h2>` : ''}
+        <div class="lec-q">${esc(s.question)}</div>
+        <div class="q-opts">` + s.options.map((o, i) => {
+        const k = 'ABCD'[i]; let cls = 'opt';
+        if (ans) { if (k === s.answer) cls += ' right'; else if (k === ans.sel) cls += ' wrong'; }
+        return `<button class="${cls}" data-quiz-opt="${k}" ${ans ? 'disabled' : ''}><span class="k">${k}</span><span>${esc(o)}</span></button>`;
+      }).join('') + `</div>
+        ${ans ? `<div class="lec-explain ${ans.ok ? 'ok' : 'bad'}"><b>${ans.ok ? '✓ 答对了' : '✗ 正确答案是 ' + esc(s.answer)}</b>${s.explain ? `<span>${esc(s.explain)}</span>` : ''}</div>` : ''}
+      </div>`;
+    } else {
+      html += `<div class="card lec-stage fade">
+        <div class="lec-stage-head"><span class="lec-tag">${esc(s.tag || '讲解')}</span><span class="lec-page">${idx + 1} / ${slides.length}</span></div>
+        <h2 class="lec-title">${esc(s.title || '')}</h2>
+        ${(s.lines && s.lines.length) ? `<div class="lec-lines">` + s.lines.map(l => `<p>${esc(l)}</p>`).join('') + `</div>` : ''}
+        ${s.formula ? `<div class="lec-formula">${esc(s.formula)}</div>` : ''}
+      </div>`;
+    }
+    const labInfo = window.CUOTI_LABS && window.CUOTI_LABS.info ? window.CUOTI_LABS.info(c) : null;
+    if (labInfo && s.kind !== 'quiz') {
+      html += `<div class="lec-lab-wrap"><button class="link-btn" id="lec-lab-toggle">🔬 打开${esc(labInfo.badge || '')} 互动模型：${esc(labInfo.hint || '动手试试')}</button><div id="lec-lab" class="card lab-card" style="display:none;margin-top:8px"></div></div>`;
+    }
+    html += `<div class="lec-controls">
+        <button class="btn ghost small" id="lec-prev" ${idx === 0 ? 'disabled' : ''}>‹ 上一页</button>
+        <button class="btn primary small" id="lec-play">${lecture.speaking ? '⏸ 暂停' : '▶ 朗读这页'}</button>
+        <button class="btn ghost small" id="lec-next" ${idx === slides.length - 1 ? 'disabled' : ''}>下一页 ›</button>
+      </div>
+      <label class="lec-auto-row"><input type="checkbox" id="lec-auto" ${lecture.auto ? 'checked' : ''}> <span>读完自动下一页（随堂练会等你想一想再继续）</span></label>
+      <div class="lec-dots">${slides.map((x, i) => `<button class="lec-dot ${i === idx ? 'on' : ''}" data-lec-go="${i}" title="${esc((x.tag || '') + ' ' + (x.title || x.question || '').slice(0, 10))}"></button>`).join('')}</div>
+      <div class="ask-more card" style="margin-top:12px">
+        <div class="spread"><b class="serif">这一页没听懂？</b><span class="small muted">问老师，只讲这一页</span></div>
+        <textarea id="lec-ask" class="fill-textarea" style="min-height:56px" placeholder="比如：十字相乘为什么要拆常数项？">${esc(lecture.askDraft || '')}</textarea>
+        <div class="row" style="gap:8px;margin-top:8px">
+          <button class="mic-btn small" id="lec-mic" style="padding:9px 12px">🎤 说</button>
+          <button class="btn primary small" id="lec-ask-btn" style="flex:1" ${lecture.askBusy ? 'disabled' : ''}>${lecture.askBusy ? '老师正在想…' : '问老师'}</button>
+        </div>
+      </div>
+      ${(lecture.followups || []).map(f => `<div class="explain-card fade">
+        <div class="ex-tag">你的问题（第 ${f.page} 页）</div>
+        <p class="ex-sum">${esc(f.q)}</p>
+        <div class="spread" style="margin-bottom:2px"><span class="ex-tag" style="background:#fdf1d8;color:#7a530b">老师再讲</span><button class="tts-toggle" data-lec-replay="1">🔁 重听</button></div>
+        ${f.data.summary ? `<p class="ex-sum">${esc(f.data.summary)}</p>` : ''}
+        ${(f.data.steps || []).length ? `<ol class="ex-steps">` + f.data.steps.map(st => `<li><b>${esc(st.title || '')}</b>${st.detail ? `<span>${esc(st.detail)}</span>` : ''}</li>`).join('') + `</ol>` : ''}
+        ${f.data.key ? `<div class="ex-line"><b>关键：</b>${esc(f.data.key)}</div>` : ''}
+        ${f.data.pitfall ? `<div class="ex-line"><b>易错：</b>${esc(f.data.pitfall)}</div>` : ''}
+        ${f.data.hint ? `<div class="ex-line"><b>下一步：</b>${esc(f.data.hint)}</div>` : ''}
+      </div>`).join('')}`;
+    main.innerHTML = html;
+    $('#lec-back').addEventListener('click', () => lectureBack());
+    const prev = $('#lec-prev'); if (prev) prev.addEventListener('click', () => lectureGo((lecture.idx || 0) - 1));
+    const next = $('#lec-next'); if (next) next.addEventListener('click', () => lectureGo((lecture.idx || 0) + 1));
+    const play = $('#lec-play'); if (play) play.addEventListener('click', () => {
+      if (lecture.speaking) { stopTTS(); lecture.speaking = false; renderLecture(); }
+      else lecturePlay();
+    });
+    const auto = $('#lec-auto'); if (auto) auto.addEventListener('change', () => { lecture.auto = auto.checked; });
+    main.querySelectorAll('[data-lec-go]').forEach(b => b.addEventListener('click', () => lectureGo(+b.dataset.lecGo)));
+    main.querySelectorAll('[data-quiz-opt]').forEach(b => b.addEventListener('click', () => {
+      if (lecture.answers[idx]) return;
+      stopTTS(); lecture.speaking = false;
+      const sel = b.dataset.quizOpt;
+      lecture.answers[idx] = { sel, ok: sel === s.answer };
+      const a = lecture.answers[idx];
+      renderLecture();
+      speakText((a.ok ? '答对了。' : '答错了，正确答案是 ' + s.answer + '。') + (s.explain || ''));
+    }));
+    const askTa = $('#lec-ask'); if (askTa) askTa.addEventListener('input', () => { lecture.askDraft = askTa.value; });
+    const askBtn = $('#lec-ask-btn'); if (askBtn) askBtn.addEventListener('click', sendLectureAsk);
+    const mic = $('#lec-mic'); if (mic && askTa) mic.addEventListener('click', () => startVoice(mic, askTa, v => { lecture.askDraft = v; }));
+    main.querySelectorAll('[data-lec-replay]').forEach(b => b.addEventListener('click', () => {
+      const last = lecture.followups && lecture.followups[lecture.followups.length - 1];
+      if (last) speakText(explainSpeechText(last.data));
+    }));
+    const labToggle = $('#lec-lab-toggle');
+    if (labToggle) labToggle.addEventListener('click', () => {
+      const host = $('#lec-lab'); if (!host) return;
+      const open = host.style.display === 'none';
+      host.style.display = open ? 'block' : 'none';
+      labToggle.textContent = open ? '🔬 收起互动模型' : '🔬 打开' + (labInfo.badge || '') + ' 互动模型：' + (labInfo.hint || '动手试试');
+      if (open && !host.dataset.mounted && window.CUOTI_LABS) { host.dataset.mounted = '1'; window.CUOTI_LABS.mount(c, host); }
+    });
+  }
+  function lectureBack() {
+    stopTTS();
+    if (lecture && lecture.from === 'quiz' && session) { view = 'quiz'; nav('quiz'); return; }
+    if (lecture) currentConcept = lecture.cid;
+    view = 'concept'; nav('concept');
+  }
+
   /* ---------- 我的 ---------- */
   function renderMe() {
     const recs = store.records.slice().reverse();
@@ -1554,7 +1846,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="section-title"><h2>更新</h2><span>内容自动更新，不用重装</span></div>
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">检查更新 / 强制刷新</button>
-        <div class="small muted" style="margin-top:8px">点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v33</div>
+        <div class="small muted" style="margin-top:8px">点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v34</div>
       </div>
       <div style="margin:16px 0 8px"><button class="btn ghost block" id="btn-clear">清空我的记录</button></div>`;
     main.innerHTML = html;
