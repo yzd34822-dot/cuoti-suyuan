@@ -887,7 +887,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       html += `<div class="diag fade" style="margin-top:14px">
         <span class="verdict ${v[1]}">${v[0]}</span>
         <h3 style="margin-top:8px">${esc(r.concept || '批改结果')}</h3>
-        ${r.recheck === 'ok' ? `<div class="recheck ok">✓ 已独立复核：结论一致${r.recheckNote ? '（' + esc(r.recheckNote) + '）' : ''}</div>` : ''}
+        ${r.recheck === 'ok' ? `<div class="recheck ok">✓ 已独立复核：结论一致</div>` : ''}
         ${r.recheck === 'fixed' ? `<div class="recheck fixed">✓ 复核发现分歧，已重新推导修正${r.recheckNote ? '：' + esc(r.recheckNote) : ''}</div>` : ''}
         ${r.recheck === 'conflict' ? `<div class="recheck warn">⚠ 两次复核仍有分歧，请对照原题或问老师${r.recheckNote ? '：' + esc(r.recheckNote) : ''}</div>` : ''}
         ${r.summary ? `<p class="muted" style="margin:2px 0 8px;font-size:14px">${esc(r.summary)}</p>` : ''}
