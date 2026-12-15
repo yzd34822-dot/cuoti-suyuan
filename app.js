@@ -19,6 +19,27 @@
   const AI_API = 'https://cantogo-hk.netlify.app/api/translate';
 const VISION_API = 'https://cantogo-hk.netlify.app/api/vision';
 const DIAG_SYS = '你是「错题溯源」的数学诊断老师。学生做错了一道题，并（可选地）说了他的思路。你要判断他真正卡住的是哪一个前置概念，而不是笼统地说粗心或"这题不会"。规则：1. 只依据学生真的说过的内容判断；不要编造他没说过的话。如果他没说思路，就根据题目所依赖的概念与权重，选最可能的主考点/前置概念。2. conceptId 必须来自给出的 candidates 列表。优先选具体的前置概念，不要选笼统的"计算"。3. 不要直接给出这道题的最终答案；给一个能让他自己迈下一步的提示（hint）和一个追问（followup）。4. breakpoint 用一句话复述他思路里断掉或出错的地方（如果他没说思路，写"没有说思路，按题目依赖推断"）。5. 输出严格 JSON，字段：verdict、conceptId、conceptName、confidence、breakpoint、why、hint、reviewRef、followup。';
+let aiCfg = { dsKey: '', use: false };
+try { aiCfg = Object.assign(aiCfg, JSON.parse(localStorage.getItem('cuoti.ai') || '{}')); } catch (e) {}
+function saveAiCfg() { try { localStorage.setItem('cuoti.ai', JSON.stringify(aiCfg)); } catch (e) {} }
+async function dsChat(system, user, maxTokens) {
+  const r = await fetch('https://api.deepseek.com/chat/completions', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + aiCfg.dsKey },
+    body: JSON.stringify({ model: 'deepseek-chat', messages: [{ role: 'system', content: system }, { role: 'user', content: user }], temperature: 0.2, max_tokens: maxTokens || 1600, response_format: { type: 'json_object' } })
+  });
+  if (!r.ok) throw new Error('DeepSeek HTTP ' + r.status);
+  const d = await r.json();
+  const c = (d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || '';
+  const m = c.match(/\{[\s\S]*\}/); if (!m) throw new Error('no json');
+  return JSON.parse(m[0]);
+}
+async function askAI(system, user, maxTokens) {
+  if (aiCfg.use && aiCfg.dsKey) {
+    try { return await dsChat(system, user, maxTokens); }
+    catch (e) { console.warn('DeepSeek 调用失败，改用免费模型', e); }
+  }
+  return llmChat(system, user, 'glm-4-flash', maxTokens);
+}
 async function llmChat(system, user, model, maxTokens) {
   const r = await fetch(AI_API, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model: model || 'glm-4-flash', messages: [{ role: 'system', content: system }, { role: 'user', content: user }], temperature: 0.2, max_tokens: maxTokens || 1600 }),
@@ -368,7 +389,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       const optsText = q.type === 'fill' ? '（填空题，无选项）' : (q.options || []).map((o, i) => 'ABCD'[i] + '. ' + o).join('  /  ');
       const stuAns = q.type === 'fill' ? (session.fillText || '') : (session.selected || '');
       const userMsg = `题目：${q.stem}\n选项：${optsText}\n正确答案：${q.answer}\n解析：${q.explain || ''}\n学生答的：${stuAns || '（没答 / 不会）'}\n学生说他的思路：「${(session.reasoning || '').trim() || '（没有说思路）'}」\n\n候选概念（id | 名称 | 教材位置 | 权重 | 说明）：\n${ctext}\n\n请判断真正的卡点并输出 JSON。`;
-      const d = await llmChat(DIAG_SYS, userMsg, 'glm-4-flash', 1500);
+      const d = await askAI(DIAG_SYS, userMsg, 1500);
       if (!d || !d.conceptId || !byId[d.conceptId]) throw new Error('bad diag');
       diag = d;
     } catch (e) {
@@ -907,7 +928,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     photo.busy = 'grade'; photo.error = ''; renderPhoto();
     try {
       const userMsg = `学生上传的题目/解题内容（OCR 识别，可能有误差）：\n${photo.ocr}\n${photo.note ? '\n补充说明：' + photo.note : ''}\n\n请批改并输出 JSON。`;
-      const d = await llmChat(GRADE_SYS, userMsg, 'glm-4-flash', 1800);
+      const d = await askAI(GRADE_SYS, userMsg, 1800)
       const verdicts = ['correct', 'partly', 'wrong', 'notmath'];
       if (!verdicts.includes(d.verdict)) d.verdict = 'partly';
       if (!Array.isArray(d.steps)) d.steps = [];
@@ -936,7 +957,19 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       });
       html += `</div>`;
     }
-    html += `<div class="section-title"><h2>最近记录</h2><span>${recs.length ? '最新在前' : ''}</span></div><div class="card">`;
+    html += `<div class="section-title"><h2>AI 模型</h2><span>默认免费 glm-4-flash</span></div>
+      <div class="card" style="padding:13px 15px 14px">
+        <label class="row" style="gap:9px;align-items:flex-start">
+          <input type="checkbox" id="ds-use" ${aiCfg.use && aiCfg.dsKey ? 'checked' : ''} style="margin-top:4px;width:17px;height:17px;accent-color:var(--accent)">
+          <span><b>用 DeepSeek 批改/诊断（自带 API Key，按量付费）</b><br><span class="small muted">通常比免费模型准；Key 只存在这台手机的浏览器里；大约几分钱一次，不用就取消勾选。</span></span>
+        </label>
+        <input id="ds-key" class="fill-input" type="password" autocomplete="off" placeholder="粘贴 DeepSeek API Key（sk-…）" value="${esc(aiCfg.dsKey || '')}" style="margin-top:9px;font-size:14px;padding:11px 12px">
+        <div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap">
+          <button class="btn primary small" id="ds-save">保存</button>
+          <a class="small muted" href="https://platform.deepseek.com" target="_blank" rel="noopener">DeepSeek 开放平台（看用量/充值）→</a>
+        </div>
+      </div>
+      <div class="section-title"><h2>最近记录</h2><span>${recs.length ? '最新在前' : ''}</span></div><div class="card">`;
     if (!recs.length) html += `<div class="empty">还没做过题。回「诊断」选个年级开始吧。</div>`;
     else recs.slice(0, 30).forEach(r => {
       const q = qById[r.qid]; if (!q) return;
@@ -951,6 +984,18 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div style="margin:16px 0 8px"><button class="btn ghost block" id="btn-clear">清空我的记录</button></div>`;
     main.innerHTML = html;
     main.querySelectorAll('[data-cid]').forEach(b => b.addEventListener('click', () => showConcept(b.dataset.cid)));
+    const dsUse = $('#ds-use'), dsKey = $('#ds-key'), dsSave = $('#ds-save');
+    if (dsUse) dsUse.addEventListener('change', () => {
+      aiCfg.use = dsUse.checked;
+      if (aiCfg.use && !(aiCfg.dsKey || '').trim()) { toast('先在下面粘贴 DeepSeek API Key'); dsUse.checked = false; aiCfg.use = false; return; }
+      saveAiCfg(); toast(aiCfg.use ? '已开启 DeepSeek' : '已切回免费 glm-4-flash');
+    });
+    if (dsSave) dsSave.addEventListener('click', () => {
+      aiCfg.dsKey = (dsKey.value || '').trim();
+      if (!aiCfg.dsKey) { aiCfg.use = false; if (dsUse) dsUse.checked = false; saveAiCfg(); toast('Key 已清空，使用免费模型'); return; }
+      if (!aiCfg.use) { aiCfg.use = true; if (dsUse) dsUse.checked = true; }
+      saveAiCfg(); toast('已保存，DeepSeek 已启用');
+    });
     $('#btn-clear').addEventListener('click', () => {
       if (!confirm('清空所有做题记录和卡点？')) return;
       store = { records: [], mastery: {} }; saveStore(store); renderMe(); toast('已清空');
