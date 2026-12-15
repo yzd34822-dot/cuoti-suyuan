@@ -30,6 +30,8 @@ public class MainActivity extends Activity {
             java.util.List<String> need = new java.util.ArrayList<>();
             if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
                 need.add(Manifest.permission.CAMERA);
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                need.add(Manifest.permission.RECORD_AUDIO);
             if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), 1);
         }
 
