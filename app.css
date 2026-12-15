@@ -379,3 +379,59 @@ main{flex:1;padding:6px 18px 96px;overflow-x:hidden}
 .lec-lab-wrap{margin-top:10px}
 .lec-head>.small{flex:none;white-space:nowrap;padding:6px 0}
 .lec-head-mid{flex:1;min-width:0}
+/* ---- 课件版式 v2：封面/卡片/步骤/对比/公式/例题/探究器 ---- */
+.lec-head{padding:2px 2px 6px}
+.lec-head>.small{font-size:13px;padding:6px 0;flex:none;white-space:nowrap}
+.lec-head-mid{flex:1;min-width:0;display:block}
+.lec-head-mid b{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lec-head-mid span{display:block;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lec-stage.is-cover{padding:0;overflow:hidden;background:#fff}
+.lec-stage.is-cover .lec-stage-head{padding:12px 15px 0;position:relative;z-index:2}
+.lec-cover{position:relative;padding:22px 18px 24px;background:radial-gradient(120px 120px at 95% 10%, rgba(196,69,46,.12), transparent 70%),radial-gradient(160px 160px at 0% 100%, rgba(15,110,100,.10), transparent 70%),linear-gradient(180deg,#fffdf7,#fff6e7)}
+.lec-cover::before{content:"";position:absolute;left:0;top:0;width:5px;height:100%;background:linear-gradient(180deg,#c4452e,#e5a34b)}
+.lec-cover-kicker{display:inline-block;font-size:11.5px;font-weight:700;letter-spacing:.08em;color:#9c4a1a;background:#fdebd6;padding:3px 10px;border-radius:99px}
+.lec-cover-title{font-family:var(--serif);font-size:26px;line-height:1.28;margin:12px 0 8px;color:#1e2330}
+.lec-cover-lead{font-size:14.5px;line-height:1.65;color:#5d5343;margin:0 0 12px}
+.lec-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.lec-chips span{font-size:12px;line-height:1.4;background:#fff;border:1px solid rgba(150,120,70,.22);border-radius:9px;padding:6px 9px;color:#5a4a2d}
+.lec-lead{font-size:14px;line-height:1.65;color:#6a5b43;margin:0 0 10px}
+.lec-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:6px}
+.lec-cards .lec-card:only-child{grid-column:1/-1}
+.lec-card{border-radius:13px;padding:11px 11px 12px;display:flex;flex-direction:column;gap:4px;border:1px solid transparent}
+.lec-card b{font-size:13.5px;line-height:1.35}
+.lec-card span{font-size:12.5px;line-height:1.55;color:#4a4133}
+.lec-card.tone-0{background:#fdf1e5;border-color:rgba(196,69,46,.18)}
+.lec-card.tone-0 b{color:#9c3c22}
+.lec-card.tone-1{background:#e9f5f1;border-color:rgba(15,110,100,.18)}
+.lec-card.tone-1 b{color:#0f6e64}
+.lec-card.tone-2{background:#fbf3da;border-color:rgba(190,140,30,.22)}
+.lec-card.tone-2 b{color:#8a5a0b}
+.lec-card.tone-3{background:#f2edfa;border-color:rgba(122,79,181,.18)}
+.lec-card.tone-3 b{color:#5f3b96}
+.lec-flow{position:relative;margin-top:8px;display:flex;flex-direction:column;gap:9px}
+.lec-flow-item{display:flex;gap:10px;align-items:flex-start;background:#fff;border:1px solid rgba(150,120,70,.16);border-radius:12px;padding:10px 11px;box-shadow:0 2px 8px rgba(100,70,30,.04)}
+.lec-num{flex:none;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font-size:12.5px;font-weight:700;display:grid;place-items:center;margin-top:1px}
+.lec-flow-text{min-width:0}
+.lec-flow-text b{display:block;font-size:13.5px;line-height:1.4;color:#1e2330;margin-bottom:2px}
+.lec-flow-text span{display:block;font-size:12.8px;line-height:1.6;color:#4d4435}
+.lec-problem{background:#eef6f4;border:1px solid rgba(15,110,100,.18);border-radius:12px;padding:10px 12px;margin:4px 0 10px}
+.lec-problem p{margin:0 0 5px;font-size:13.5px;line-height:1.65;color:#243c38}
+.lec-problem p:last-child{margin-bottom:0}
+.lec-solution .lec-num{background:#0f6e64}
+.lec-formula{margin-top:11px;padding:11px 12px;border-radius:12px;background:#fff;border:1px solid rgba(196,69,46,.25);box-shadow:inset 3px 0 0 var(--accent);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px;text-align:center;color:#9c2f1c;font-weight:600;overflow-x:auto;white-space:normal;word-break:break-word;line-height:1.55}
+.lec-formula-hero{margin:6px 0 12px;padding:18px 12px;border-radius:15px;background:linear-gradient(135deg,#fff8ec,#fdeeda);border:1px solid rgba(196,69,46,.28);box-shadow:inset 0 0 0 4px rgba(255,255,255,.55),0 6px 18px rgba(150,90,30,.08);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:18px;line-height:1.55;text-align:center;color:#9c2f1c;font-weight:700;word-break:break-word}
+.lec-two{display:grid;grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr);gap:5px;align-items:stretch;margin-top:8px}
+.lec-side{border-radius:12px;padding:10px 9px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.lec-side b{font-size:12.5px;line-height:1.35}
+.lec-side span{font-size:11.8px;line-height:1.55;word-break:break-word}
+.lec-side.bad{background:#fbeee9;border:1px solid rgba(196,69,46,.2)}
+.lec-side.bad b{color:#9c3c22}
+.lec-side.good{background:#e9f5f1;border:1px solid rgba(15,110,100,.2)}
+.lec-side.good b{color:#0f6e64}
+.lec-arrow{display:grid;place-items:center;color:#b58a52;font-size:17px;font-weight:700}
+.lec-explore{margin-top:4px}
+.lec-explore .lab-card{padding:0;box-shadow:none}
+.lec-lines p{font-size:13.5px;line-height:1.65;margin-bottom:6px}
+.lec-stage.layout-formula .lec-formula-hero{margin-top:2px}
+.lec-stage.layout-summary .lec-formula{margin-top:10px}
+.lec-cards .lec-card:last-child:nth-child(odd){grid-column:1/-1}
