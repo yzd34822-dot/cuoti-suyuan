@@ -16,7 +16,8 @@
   function saveStore(s) { localStorage.setItem(KEY, JSON.stringify(s)); }
   let store = loadStore();
 
-  const AI_API = 'https://cantogo-hk.netlify.app/api/translate';
+  const IS_MINE_APP = /CuotiMine/.test(navigator.userAgent || '');
+const AI_API = 'https://cantogo-hk.netlify.app/api/translate';
 const VISION_API = 'https://cantogo-hk.netlify.app/api/vision';
 const DIAG_SYS = '你是「错题溯源」的数学诊断老师。学生做错了一道题，并（可选地）说了他的思路。你要判断他真正卡住的是哪一个前置概念，而不是笼统地说粗心或"这题不会"。规则：1. 只依据学生真的说过的内容判断；不要编造他没说过的话。如果他没说思路，就根据题目所依赖的概念与权重，选最可能的主考点/前置概念。2. conceptId 必须来自给出的 candidates 列表。优先选具体的前置概念，不要选笼统的"计算"。3. 不要直接给出这道题的最终答案；给一个能让他自己迈下一步的提示（hint）和一个追问（followup）。4. breakpoint 用一句话复述他思路里断掉或出错的地方（如果他没说思路，写"没有说思路，按题目依赖推断"）。5. 输出严格 JSON，字段：verdict、conceptId、conceptName、confidence、breakpoint、why、hint、reviewRef、followup。';
 let aiCfg = { dsKey: '', use: false };
@@ -998,6 +999,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       });
       html += `</div>`;
     }
+    if (IS_MINE_APP) {
     html += `<div class="section-title"><h2>AI 模型</h2><span>默认免费 glm-4-flash</span></div>
       <div class="card" style="padding:13px 15px 14px">
         <label class="row" style="gap:9px;align-items:flex-start">
@@ -1009,8 +1011,9 @@ const $ = (sel, root) => (root || document).querySelector(sel);
           <button class="btn primary small" id="ds-save">保存</button>
           <a class="small muted" href="https://platform.deepseek.com" target="_blank" rel="noopener">DeepSeek 开放平台（看用量/充值）→</a>
         </div>
-      </div>
-      <div class="section-title"><h2>最近记录</h2><span>${recs.length ? '最新在前' : ''}</span></div><div class="card">`;
+      </div>`;
+    }
+    html += `<div class="section-title"><h2>最近记录</h2><span>${recs.length ? '最新在前' : ''}</span></div><div class="card">`;
     if (!recs.length) html += `<div class="empty">还没做过题。回「诊断」选个年级开始吧。</div>`;
     else recs.slice(0, 30).forEach(r => {
       const q = qById[r.qid]; if (!q) return;
