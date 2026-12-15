@@ -45,7 +45,9 @@ public class MainActivity extends Activity {
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);
         s.setSupportZoom(false);
-        s.setUserAgentString(s.getUserAgentString() + " CuotiApp/1.0");
+        CharSequence ua0 = s.getUserAgentString();
+        boolean mineApp = BuildConfig.DS_KEY != null && BuildConfig.DS_KEY.length() > 10;
+        s.setUserAgentString(ua0 + (mineApp ? " CuotiMine/1.0" : " CuotiApp/1.0"));
 
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
