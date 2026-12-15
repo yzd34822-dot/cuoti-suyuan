@@ -89,7 +89,23 @@ async function speakText(text) {
     }
   }
 }
+function slideSpeechText(p, idx) {
+  if (!p) return '';
+  const parts = [];
+  if (p.tag) parts.push('这一页是' + p.tag + '。');
+  if (p.title) parts.push(p.title + '。');
+  (p.lines || []).forEach(l => parts.push(l));
+  if (p.formula) parts.push('式子：' + p.formula);
+  return parts.join('');
+}
 function explainSpeechText(d) {
+  if (d.pages && d.pages.length) {
+    const ps = [];
+    d.pages.forEach((p, i) => ps.push('第' + (i + 1) + '页。' + slideSpeechText(p, i)));
+    if (d.key) ps.push('关键：' + d.key);
+    if (d.hint) ps.push('下一步：' + d.hint);
+    return ps.join('。');
+  }
   const parts = [];
   if (d.summary) parts.push(d.summary);
   (d.steps || []).forEach((st, i) => parts.push('第' + (i + 1) + '步，' + (st.title || '') + '。' + (st.detail || '')));
@@ -121,9 +137,11 @@ try {
   }
 } catch (e) {}
 async function dsChat(system, user, maxTokens) {
+  // DeepSeek V4.1 Flash（deepseek-flash）默认；可在「我的 → AI 模型」切到 V4 Pro（deepseek-v4-pro）
+  const model = aiCfg.dsModel === 'pro' ? 'deepseek-v4-pro' : 'deepseek-flash';
   const r = await fetch('https://api.deepseek.com/chat/completions', {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + aiCfg.dsKey },
-    body: JSON.stringify({ model: 'deepseek-chat', messages: [{ role: 'system', content: system }, { role: 'user', content: user }], temperature: 0.2, max_tokens: maxTokens || 1600, response_format: { type: 'json_object' } })
+    body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }], temperature: 0.2, max_tokens: maxTokens || 1600, response_format: { type: 'json_object' } })
   });
   if (!r.ok) throw new Error('DeepSeek HTTP ' + r.status);
   const d = await r.json();
@@ -301,7 +319,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const fresh = pool.filter(q => !seen.has(q.id));
     let list = shuffle(fresh).slice(0, N);
     if (list.length < N) list = list.concat(shuffle(pool.filter(q => seen.has(q.id))).slice(0, N - list.length));
-    session = { grade, chapter, diff, list, idx: 0, state: 'answering', selected: null, fillText: '', wrong: false, diag: null, analyzed: false, reasoning: '', correct: 0, explainData: null, explainLoading: false, thinkOpen: false, genBusy: false, followupDraft: '', followups: [], followupLoading: false };
+    session = { grade, chapter, diff, list, idx: 0, state: 'answering', selected: null, fillText: '', wrong: false, diag: null, analyzed: false, reasoning: '', correct: 0, explainData: null, slideIdx: 0, explainLoading: false, thinkOpen: false, genBusy: false, followupDraft: '', followups: [], followupLoading: false };
     view = 'quiz'; nav('quiz');
   }
 
@@ -385,17 +403,28 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       html += `<div class="q-feedback bad"><b>${head}</b><span class="ex">你的答案：${esc(userAns || '（没作答）')}</span><span class="ex">${esc(q.explain || '')}</span></div>`;
       if (session.explainData) {
         const ex = session.explainData;
-        html += `<div class="explain-card fade">
-          <div class="spread" style="margin-bottom:4px"><span class="ex-tag">AI 讲解</span><span style="display:flex;gap:6px"><button class="tts-toggle" data-replay="0">🔁 重听</button><button class="tts-toggle ${ttsOn ? 'on' : ''}" data-tts-toggle>${ttsOn ? '🔊 朗读开' : '🔇 朗读关'}</button></span></div>
+        const pages = (ex.pages && ex.pages.length) ? ex.pages : [{ tag: '讲解', title: '这道题怎么想', lines: [ex.summary || ''].filter(Boolean), formula: '' }];
+        const si = Math.min(Math.max(0, session.slideIdx || 0), pages.length - 1);
+        const pg = pages[si];
+        html += `<div class="explain-card fade lesson-deck">
+          <div class="spread" style="margin-bottom:6px"><span class="ex-tag">AI 课件 · 共 ${pages.length} 页</span><span style="display:flex;gap:6px"><button class="tts-toggle" data-replay="0">🔁 重听这页</button><button class="tts-toggle ${ttsOn ? 'on' : ''}" data-tts-toggle>${ttsOn ? '🔊 朗读开' : '🔇 朗读关'}</button></span></div>
           ${ex.summary ? `<p class="ex-sum">${esc(ex.summary)}</p>` : ''}
-          ${(ex.steps || []).length ? `<ol class="ex-steps">` + ex.steps.map(st => `<li><b>${esc(st.title || '')}</b>${st.detail ? `<span>${esc(st.detail)}</span>` : ''}</li>`).join('') + `</ol>` : ''}
-          ${ex.key ? `<div class="ex-line"><b>关键：</b>${esc(ex.key)}</div>` : ''}
-          ${ex.pitfall ? `<div class="ex-line"><b>易错：</b>${esc(ex.pitfall)}</div>` : ''}
-          ${ex.hint ? `<div class="ex-line"><b>下一步：</b>${esc(ex.hint)}</div>` : ''}
+          <div class="slide-card">
+            <div class="slide-head"><span class="slide-tag">${esc(pg.tag || '讲解')}</span><span class="slide-num">第 ${si + 1} / ${pages.length} 页</span></div>
+            ${pg.title ? `<h3 class="slide-title">${esc(pg.title)}</h3>` : ''}
+            ${(pg.lines && pg.lines.length) ? `<div class="slide-lines">` + pg.lines.map(l => `<p>${esc(l)}</p>`).join('') + `</div>` : ''}
+            ${pg.formula ? `<div class="slide-formula">${esc(pg.formula)}</div>` : ''}
+          </div>
+          <div class="slide-nav">
+            <button class="btn ghost small" id="slide-prev" ${si === 0 ? 'disabled' : ''}>‹ 上一页</button>
+            <div class="slide-dots">${pages.map((_, i) => `<i class="${i === si ? 'on' : ''}"></i>`).join('')}</div>
+            <button class="btn primary small" id="slide-next" ${si === pages.length - 1 ? 'disabled' : ''}>下一页 ›</button>
+          </div>
+          ${(si === pages.length - 1 && (ex.key || ex.hint)) ? `<div style="margin-top:9px">${ex.key ? `<div class="ex-line"><b>关键：</b>${esc(ex.key)}</div>` : ''}${ex.hint ? `<div class="ex-line"><b>下一步：</b>${esc(ex.hint)}</div>` : ''}</div>` : ''}
         </div>
         <div class="ask-more card">
           <div class="spread"><b class="serif">还是不懂？</b><span class="small muted">写下来或按🎤说，让 AI 再讲一遍</span></div>
-          <textarea id="followup" class="fill-textarea" style="min-height:56px" placeholder="比如：为什么这一步要这样变？我还是没懂……">${esc(session.followupDraft || '')}</textarea>
+          <textarea id="followup" class="fill-textarea" style="min-height:56px" placeholder="这一页哪里不懂？比如：为什么这一步要这样变？">${esc(session.followupDraft || '')}</textarea>
           <div class="row" style="gap:8px;margin-top:8px">
             <button class="mic-btn small" id="btn-mic-follow" style="padding:9px 12px">🎤 说</button>
             <button class="btn primary small" id="btn-follow" style="flex:1" ${session.followupLoading ? 'disabled' : ''}>${session.followupLoading ? 'AI 正在重新讲解…' : '让 AI 再讲一遍'}</button>
@@ -471,9 +500,21 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     main.querySelectorAll('[data-tts-toggle]').forEach(b => b.addEventListener('click', () => setTtsOn(!ttsOn)));
     main.querySelectorAll('[data-replay]').forEach(b => b.addEventListener('click', () => {
       const idx = parseInt(b.dataset.replay, 10);
-      if (idx === 0 && session.explainData) speakText(explainSpeechText(session.explainData));
+      if (idx === 0 && session.explainData) {
+        const ex = session.explainData, pages = ex.pages || [];
+        const i = Math.min(Math.max(0, session.slideIdx || 0), Math.max(0, pages.length - 1));
+        speakText(pages.length ? slideSpeechText(pages[i], i) : explainSpeechText(ex));
+      }
       else if (idx > 0 && session.followups && session.followups[idx - 1]) speakText(explainSpeechText(session.followups[idx - 1].data));
     }));
+    const slideTo = (n) => {
+      const ex = session.explainData; if (!ex || !ex.pages || !ex.pages.length) return;
+      n = Math.min(Math.max(0, n), ex.pages.length - 1);
+      session.slideIdx = n; renderQuiz();
+      speakText(slideSpeechText(ex.pages[n], n));
+    };
+    const spv = $('#slide-prev'); if (spv) spv.addEventListener('click', () => slideTo((session.slideIdx || 0) - 1));
+    const snx = $('#slide-next'); if (snx) snx.addEventListener('click', () => slideTo((session.slideIdx || 0) + 1));
     const follow = $('#followup');
     if (follow) follow.addEventListener('input', () => { session.followupDraft = follow.value; });
     const followBtn = $('#btn-follow'); if (followBtn) followBtn.addEventListener('click', sendFollowup);
@@ -491,7 +532,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
 
   function goNext() {
     session.idx++; session.state = 'answering'; session.selected = null; session.fillText = ''; session.wrong = false;
-    session.diag = null; session.reasoning = ''; session.recIdx = null; session.explainData = null; session.thinkOpen = false; session.genBusy = false; session.followupDraft = ''; session.followups = []; session.followupLoading = false; stopTTS(); session.followupDraft = ''; session.followups = []; session.followupLoading = false;
+    session.diag = null; session.reasoning = ''; session.recIdx = null; session.explainData = null; session.slideIdx = 0; session.thinkOpen = false; session.genBusy = false; session.followupDraft = ''; session.followups = []; session.followupLoading = false; stopTTS(); session.followupDraft = ''; session.followups = []; session.followupLoading = false;
     stopTTS(); window.scrollTo({ top: 0 }); renderQuiz();
   }
 
@@ -621,6 +662,30 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   const GEN_SYS = '你是初中数学出题老师。根据学生做错的原题，出一道同类型、同知识点、难度相近的新题（换数字或情境，不能照抄原题）。要求：题目数学上严格正确、答案唯一；数学符号用 Unicode（² ³ √ ≤ ≥ ≠ π ° ∠ △ ∽ × ÷），禁止 LaTeX 和反斜杠。只输出 JSON。';
   const VERIFY_Q_SYS = '你是严谨的初中数学审题老师。请独立重新推导题目，检查题干是否成立、答案是否唯一正确。只输出 JSON：{"ok":true/false,"answer":"最终正确答案（选择题填字母，填空填答案）","reason":"不对时一句话说明"}。';
   const EXPLAIN_SYS = '你是一位耐心的初中数学老师。学生做错（或不会）了一道题，请把这道题讲清楚：分步骤讲解思路（每步做什么、为什么），点出关键点和易错点；不要只给答案；若学生给了思路，指出他的思路卡在哪。只输出合法 JSON（每个字段只写值，不要重复字段名）：{"summary":"一句话总评","steps":[{"title":"这一步做什么","detail":"为什么/怎么做"}],"key":"关键点","pitfall":"易错点","hint":"下一步建议"}。数学符号用 Unicode。';
+  const LESSON_SYS = '你是一位耐心、细致的初中数学老师，正在给学生做一份分步骤讲解课件。学生做错（或不会）了这道题。请先自己完整解一遍，再按下面的要求制作课件：1. 第一页「读题」：题目要求、已知条件、隐含条件（如分母不为0、图形位置），让学生知道这题要干什么；2. 中间每一页只讲一步：这一步做什么、为什么这样做、依据哪个概念/公式；不要跳步；如果学生写了答案或思路，先指出他的卡点或错因；3. 「易错」页写清最容易错的地方和为什么；4. 「小结」页收束方法并给下一步检查；5. 用初二/初三学生听得懂的话，公式必须正确，数学符号用 Unicode（² ³ √ ≤ ≥ ≠ π ° ∠ △ ∽ × ÷），不要 LaTeX、不要反斜杠；6. pages 4 到 7 页，每页 lines 1 到 3 条。只输出合法 JSON（每个字段只写值，不要重复字段名）：{"summary":"一句话总评","pages":[{"tag":"读题/找卡点/思路/步骤/易错/小结","title":"这一页的标题","lines":["讲解文字"],"formula":"这一页的关键式子（可留空字符串）"}],"key":"关键点","pitfall":"易错点","hint":"下一步建议"}。';
+  function cleanLesson(d) {
+    if (!d || typeof d !== 'object') return null;
+    const pages = [];
+    if (Array.isArray(d.pages)) d.pages.forEach(p => {
+      if (!p || typeof p !== 'object') return;
+      const lines = Array.isArray(p.lines) ? p.lines.map(x => String(x == null ? '' : x).trim()).filter(Boolean) : [];
+      if (!lines.length && p.body) lines.push(String(p.body).trim());
+      const title = String(p.title || '').trim();
+      const formula = String(p.formula || '').trim();
+      if (!title && !lines.length && !formula) return;
+      pages.push({ tag: String(p.tag || '讲解').trim().slice(0, 10), title, lines: lines.slice(0, 4), formula });
+    });
+    if (pages.length < 2) {
+      pages.length = 0;
+      if (d.summary) pages.push({ tag: '总评', title: '先看这道题', lines: [String(d.summary)], formula: '' });
+      (Array.isArray(d.steps) ? d.steps : []).forEach((st, i) => pages.push({ tag: '步骤 ' + (i + 1), title: String(st.title || ''), lines: [String(st.detail || '')].filter(Boolean), formula: '' }));
+      if (d.pitfall) pages.push({ tag: '易错', title: '最容易错的地方', lines: [String(d.pitfall)], formula: '' });
+      if (d.hint) pages.push({ tag: '小结', title: '接下来', lines: [String(d.hint)], formula: '' });
+    }
+    if (!pages.length) return null;
+    const steps = (Array.isArray(d.steps) ? d.steps : []).slice(0, 8).map(x => ({ title: String(x.title || ''), detail: String(x.detail || '') }));
+    return { summary: String(d.summary || ''), pages: pages.slice(0, 8), key: String(d.key || ''), pitfall: String(d.pitfall || ''), hint: String(d.hint || ''), steps };
+  }
 
   function validateGen(g, q) {
     if (!g || !g.stem || String(g.stem).trim().length < 6) return null;
@@ -768,7 +833,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     session.followupDraft = ask; session.followupLoading = true; renderQuiz();
     try {
       const prev = session.explainData ? explainSpeechText(session.explainData) : '';
-      const user = `原题：${q.stem}\n${q.type === 'fill' ? '' : '选项：' + (q.options || []).map((o, i) => 'ABCD'[i] + '. ' + o).join('  /  ') + '\n'}正确答案：${q.answer}\n${q.explain ? '原解析：' + q.explain + '\n' : ''}${prev ? '刚才的讲解：' + prev + '\n' : ''}\n学生看完后仍有疑问：「${ask}」\n请针对这个疑问，用更简单、更具体的方式再讲一遍（可以举例子、换一种说法）。只输出合法 JSON（每个字段只写值，不要重复字段名）：{"summary":"","steps":[{"title":"","detail":""}],"key":"","pitfall":"","hint":""}。数学符号用 Unicode。`;
+      const ex = session.explainData, curPage = ex && ex.pages && ex.pages.length ? ex.pages[Math.min(session.slideIdx || 0, ex.pages.length - 1)] : null;
+      const user = `原题：${q.stem}\n${q.type === 'fill' ? '' : '选项：' + (q.options || []).map((o, i) => 'ABCD'[i] + '. ' + o).join('  /  ') + '\n'}正确答案：${q.answer}\n${q.explain ? '原解析：' + q.explain + '\n' : ''}${prev ? '刚才的讲解课件：' + prev + '\n' : ''}${curPage ? '学生正在看这一页：' + slideSpeechText(curPage) + '\n' : ''}\n学生看完后仍有疑问：「${ask}」\n请针对这个疑问，用更简单、更具体的方式再讲一遍（可以举例子、换一种说法）。只输出合法 JSON（每个字段只写值，不要重复字段名）：{"summary":"","steps":[{"title":"","detail":""}],"key":"","pitfall":"","hint":""}。数学符号用 Unicode。`;
       const d = await askAI(EXPLAIN_SYS, user, 1200);
       if (!d || typeof d !== 'object') throw new Error('bad');
       if (!Array.isArray(d.steps)) d.steps = [];
@@ -787,13 +853,12 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     session.explainLoading = true; renderQuiz();
     try {
       const opTxt = q.type === 'fill' ? '（填空题）' : '选项：' + (q.options || []).map((o, i) => 'ABCD'[i] + '. ' + o).join('  /  ');
-      const user = `题目：${q.stem}\n${opTxt}\n正确答案：${q.answer}\n原解析：${q.explain || ''}\n学生答案：${q.type === 'fill' ? (session.fillText || '（没作答）') : (session.selected || '（没作答）')}\n${session.reasoning ? '学生说他的思路：「' + session.reasoning + '」' : ''}\n请分步讲解这道题，并输出 JSON。`;
-      const d = await askAI(EXPLAIN_SYS, user, 1200);
-      if (!d || typeof d !== 'object') throw new Error('bad explain');
-      if (!Array.isArray(d.steps)) d.steps = [];
-      d.steps = d.steps.slice(0, 6).map(x => ({ title: String(x.title || ''), detail: String(x.detail || '') }));
-      session.explainData = { summary: String(d.summary || ''), steps: d.steps, key: String(d.key || ''), pitfall: String(d.pitfall || ''), hint: String(d.hint || '') };
-      speakText(explainSpeechText(session.explainData));
+      const user = `年级：${q.grade}　知识点：${Object.keys(q.concepts || {}).map(id => byId[id] && byId[id].name).filter(Boolean).join('、')}\n题目：${q.stem}\n${opTxt}\n正确答案：${q.answer}\n原解析：${q.explain || ''}\n学生答案：${q.type === 'fill' ? (session.fillText || '（没作答）') : (session.selected || '（没作答）')}\n${session.reasoning ? '学生说他的思路：「' + session.reasoning + '」' : ''}\n请认真制作这份讲解课件，输出 JSON。`;
+      const d = await askAI(LESSON_SYS, user, 2000);
+      const lesson = cleanLesson(d);
+      if (!lesson) throw new Error('bad explain');
+      session.explainData = lesson; session.slideIdx = 0;
+      speakText(slideSpeechText(lesson.pages[0], 0));
     } catch (e) { toast('讲解失败，稍后再试'); }
     session.explainLoading = false; renderQuiz();
   }
@@ -828,7 +893,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     qById[newQ.id] = newQ; genQStore.push(newQ);
     try { localStorage.setItem('cuoti.genq', JSON.stringify(genQStore.slice(-60))); } catch (e) {}
     session.list.splice(session.idx + 1, 0, newQ);
-    session.idx++; session.state = 'answering'; session.selected = null; session.fillText = ''; session.wrong = false; session.diag = null; session.reasoning = ''; session.recIdx = null; session.explainData = null; session.thinkOpen = false; session.genBusy = false; session.followupDraft = ''; session.followups = []; session.followupLoading = false; stopTTS(); session.followupDraft = ''; session.followups = []; session.followupLoading = false;
+    session.idx++; session.state = 'answering'; session.selected = null; session.fillText = ''; session.wrong = false; session.diag = null; session.reasoning = ''; session.recIdx = null; session.explainData = null; session.slideIdx = 0; session.thinkOpen = false; session.genBusy = false; session.followupDraft = ''; session.followups = []; session.followupLoading = false; stopTTS(); session.followupDraft = ''; session.followups = []; session.followupLoading = false;
     stopTTS(); window.scrollTo({ top: 0 }); renderQuiz(); toast('AI 出了一道同类题，做完会自动核对');
   }
 
@@ -840,7 +905,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     if (!pool.length) { toast('这个概念的题练完了'); return; }
     const nq = shuffle(pool)[0];
     session.list.splice(session.idx + 1, 0, nq);
-    session.idx++; session.state = 'answering'; session.selected = null; session.fillText = ''; session.wrong = false; session.diag = null; session.reasoning = ''; session.recIdx = null; session.explainData = null; session.thinkOpen = false; session.genBusy = false; session.followupDraft = ''; session.followups = []; session.followupLoading = false; stopTTS(); session.followupDraft = ''; session.followups = []; session.followupLoading = false;
+    session.idx++; session.state = 'answering'; session.selected = null; session.fillText = ''; session.wrong = false; session.diag = null; session.reasoning = ''; session.recIdx = null; session.explainData = null; session.slideIdx = 0; session.thinkOpen = false; session.genBusy = false; session.followupDraft = ''; session.followups = []; session.followupLoading = false; stopTTS(); session.followupDraft = ''; session.followups = []; session.followupLoading = false;
     stopTTS(); window.scrollTo({ top: 0 }); renderQuiz();
   }
 
@@ -1457,13 +1522,17 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       html += `</div>`;
     }
     if (IS_MINE_APP) {
-    html += `<div class="section-title"><h2>AI 模型</h2><span>默认免费 glm-4-flash</span></div>
+    html += `<div class="section-title"><h2>AI 模型</h2><span>Pro 版 · DeepSeek V4.1 Flash</span></div>
       <div class="card" style="padding:13px 15px 14px">
         <label class="row" style="gap:9px;align-items:flex-start">
           <input type="checkbox" id="ds-use" ${aiCfg.use && aiCfg.dsKey ? 'checked' : ''} style="margin-top:4px;width:17px;height:17px;accent-color:var(--accent)">
-          <span><b>用 DeepSeek 批改/诊断（自带 API Key，按量付费）</b><br><span class="small muted">通常比免费模型准；Key 只存在这台手机的浏览器里；大约几分钱一次，不用就取消勾选。</span></span>
+          <span><b>用 DeepSeek V4.1 Flash 讲课/批改/诊断（自带 API Key，按量付费）</b><br><span class="small muted">已接入 deepseek-flash；也可以用更强的 V4 Pro。Key 只存在这台手机的浏览器里，不用就取消勾选回到免费 glm-4-flash。</span></span>
         </label>
         <input id="ds-key" class="fill-input" type="password" autocomplete="off" placeholder="粘贴 DeepSeek API Key（sk-…）" value="${esc(aiCfg.dsKey || '')}" style="margin-top:9px;font-size:14px;padding:11px 12px">
+        <select id="ds-model" class="fill-input" style="margin-top:8px;font-size:14px;padding:10px 12px">
+          <option value="flash" ${aiCfg.dsModel !== 'pro' ? 'selected' : ''}>DeepSeek V4.1 Flash · deepseek-flash（推荐）</option>
+          <option value="pro" ${aiCfg.dsModel === 'pro' ? 'selected' : ''}>DeepSeek V4 Pro · deepseek-v4-pro（更强，价高）</option>
+        </select>
         <div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap">
           <button class="btn primary small" id="ds-save">保存</button>
           <a class="small muted" href="https://platform.deepseek.com" target="_blank" rel="noopener">DeepSeek 开放平台（看用量/充值）→</a>
@@ -1485,19 +1554,24 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="section-title"><h2>更新</h2><span>内容自动更新，不用重装</span></div>
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">检查更新 / 强制刷新</button>
-        <div class="small muted" style="margin-top:8px">点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v27</div>
+        <div class="small muted" style="margin-top:8px">点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v33</div>
       </div>
       <div style="margin:16px 0 8px"><button class="btn ghost block" id="btn-clear">清空我的记录</button></div>`;
     main.innerHTML = html;
     main.querySelectorAll('[data-cid]').forEach(b => b.addEventListener('click', () => showConcept(b.dataset.cid)));
-    const dsUse = $('#ds-use'), dsKey = $('#ds-key'), dsSave = $('#ds-save');
+    const dsUse = $('#ds-use'), dsKey = $('#ds-key'), dsSave = $('#ds-save'), dsModel = $('#ds-model');
     if (dsUse) dsUse.addEventListener('change', () => {
       aiCfg.use = dsUse.checked;
       if (aiCfg.use && !(aiCfg.dsKey || '').trim()) { toast('先在下面粘贴 DeepSeek API Key'); dsUse.checked = false; aiCfg.use = false; return; }
-      saveAiCfg(); toast(aiCfg.use ? '已开启 DeepSeek' : '已切回免费 glm-4-flash');
+      saveAiCfg(); toast(aiCfg.use ? '已开启 DeepSeek V4.1 Flash' : '已切回免费 glm-4-flash');
+    });
+    if (dsModel) dsModel.addEventListener('change', () => {
+      aiCfg.dsModel = dsModel.value === 'pro' ? 'pro' : 'flash';
+      saveAiCfg(); toast(aiCfg.dsModel === 'pro' ? '已切到 DeepSeek V4 Pro' : '已切到 DeepSeek V4.1 Flash');
     });
     if (dsSave) dsSave.addEventListener('click', () => {
       aiCfg.dsKey = (dsKey.value || '').trim();
+      if (dsModel) aiCfg.dsModel = dsModel.value === 'pro' ? 'pro' : 'flash';
       if (!aiCfg.dsKey) { aiCfg.use = false; if (dsUse) dsUse.checked = false; saveAiCfg(); toast('Key 已清空，使用免费模型'); return; }
       if (!aiCfg.use) { aiCfg.use = true; if (dsUse) dsUse.checked = true; }
       saveAiCfg(); toast('已保存，DeepSeek 已启用');
