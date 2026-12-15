@@ -26,7 +26,10 @@ function saveAiCfg() { try { localStorage.setItem('cuoti.ai', JSON.stringify(aiC
 // 支持 #dskey=xxx 一键绑定 DeepSeek（hash 不会发到服务器，保存后立刻从地址栏清掉）
 try {
   const hm = location.hash.match(/dskey=([^&]+)/);
-  if (hm) { aiCfg.dsKey = decodeURIComponent(hm[1]).trim(); aiCfg.use = !!aiCfg.dsKey; saveAiCfg(); history.replaceState(null, '', location.pathname + location.search); }
+  if (hm) {
+    if (IS_MINE_APP) { aiCfg.dsKey = decodeURIComponent(hm[1]).trim(); aiCfg.use = !!aiCfg.dsKey; saveAiCfg(); }
+    history.replaceState(null, '', location.pathname + location.search);
+  }
 } catch (e) {}
 async function dsChat(system, user, maxTokens) {
   const r = await fetch('https://api.deepseek.com/chat/completions', {
@@ -39,8 +42,9 @@ async function dsChat(system, user, maxTokens) {
   const m = c.match(/\{[\s\S]*\}/); if (!m) throw new Error('no json');
   return JSON.parse(m[0]);
 }
+function dsEnabled() { return IS_MINE_APP && aiCfg.use && !!(aiCfg.dsKey || '').trim(); }
 async function askAI(system, user, maxTokens) {
-  if (aiCfg.use && aiCfg.dsKey) {
+  if (dsEnabled()) {
     try { return await dsChat(system, user, maxTokens); }
     catch (e) { console.warn('DeepSeek 调用失败，改用免费模型', e); }
   }
@@ -946,7 +950,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const ta = $('#photo-ocr'); if (ta) photo.ocr = ta.value;
     if (!(photo.ocr || '').trim()) { toast('先确认/输入题目和作答内容'); return; }
     photo.busy = 'grade'; photo.error = ''; renderPhoto();
-    const usedDS = !!(aiCfg.use && aiCfg.dsKey);
+    const usedDS = dsEnabled();
     try {
       const userMsg = `学生上传的题目/解题内容（OCR 识别，可能有误差）：\n${photo.ocr}\n${photo.note ? '\n补充说明：' + photo.note : ''}\n\n请批改并输出 JSON。`;
       let d = cleanGrade(await askAI(GRADE_SYS, userMsg, 1800));
@@ -958,8 +962,6 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         let v = null;
         if (usedDS) {
           try { v = await llmChat(VERIFY_SYS, vMsg, 'glm-4-flash', 1600); } catch (e1) { v = await dsChat(VERIFY_SYS, vMsg, 1600); }
-        } else if (aiCfg.dsKey) {
-          try { v = await dsChat(VERIFY_SYS, vMsg, 1600); } catch (e1) { v = await llmChat(VERIFY_SYS, vMsg, 'glm-4-flash', 1600); }
         } else {
           v = await llmChat(VERIFY_SYS, vMsg, 'glm-4-flash', 1600);
         }
