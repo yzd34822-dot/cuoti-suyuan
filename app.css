@@ -324,3 +324,10 @@ main{flex:1;padding:6px 18px 96px;overflow-x:hidden}
 .ex-line{margin-top:6px;font-size:13.5px;color:#463f31;line-height:1.6}
 .ex-line b{color:var(--accent-ink)}
 .link-btn{display:block;margin:10px 2px 0;font-size:13px;color:var(--muted);text-align:left}
+
+/* ===== 朗读与追问 ===== */
+.tts-toggle{padding:4px 10px;border-radius:99px;background:#efe7d7;color:#6b5f48;font-size:12px;font-weight:600}
+.tts-toggle.on{background:var(--teal-soft);color:var(--teal)}
+.ask-more{margin-top:12px;padding:13px 14px 12px}
+.ask-more b{font-size:15px}
+.ask-more .fill-textarea{margin-top:8px}
