@@ -38,6 +38,7 @@
 
   /* ---------- 工具 ---------- */
   function panel(host, height) {
+    if (host && host.closest && host.closest('.classroom')) height = Math.min(height, 135);
     host.innerHTML = '';
     const stage = document.createElement('div'); stage.className = 'lab-stage';
     const cv = document.createElement('canvas'); cv.className = 'lab-canvas'; cv.style.height = height + 'px';
