@@ -22,6 +22,11 @@ const DIAG_SYS = '你是「错题溯源」的数学诊断老师。学生做错�
 let aiCfg = { dsKey: '', use: false };
 try { aiCfg = Object.assign(aiCfg, JSON.parse(localStorage.getItem('cuoti.ai') || '{}')); } catch (e) {}
 function saveAiCfg() { try { localStorage.setItem('cuoti.ai', JSON.stringify(aiCfg)); } catch (e) {} }
+// 支持 #dskey=xxx 一键绑定 DeepSeek（hash 不会发到服务器，保存后立刻从地址栏清掉）
+try {
+  const hm = location.hash.match(/dskey=([^&]+)/);
+  if (hm) { aiCfg.dsKey = decodeURIComponent(hm[1]).trim(); aiCfg.use = !!aiCfg.dsKey; saveAiCfg(); history.replaceState(null, '', location.pathname + location.search); }
+} catch (e) {}
 async function dsChat(system, user, maxTokens) {
   const r = await fetch('https://api.deepseek.com/chat/completions', {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + aiCfg.dsKey },
