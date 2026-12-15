@@ -1198,104 +1198,94 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   }
 
   /* ---------- 拍大题 · AI 批改 ---------- */
-  const GRADE_SYS = '你是一名耐心、严谨的初中数学老师，正在批改学生拍照上传的解题过程（内容来自图片 OCR，可能有识别误差）。请：1. 判断解答：verdict 只能是 correct（正确）、partly（思路对但有错或不完整）、wrong（有错误）、notmath（不是数学题或看不清）。2. 按步骤拆解并逐步检查：steps 数组，每项 {step:"这一步写了什么/做什么", ok:true/false, comment:"为什么对/错"}；指出第一处出错的步骤。3. errorStep：第一处错在哪（没有错误填空字符串）；why：为什么会错、反映出哪个概念没理解；concept：涉及的知识点；hint：给一个不直接给答案的下一步提示（全对则给一句鼓励）；summary：一句话总评。4. 不要凭空编造学生没写的内容；OCR 明显缺失时在 verdict 或 summary 说明。只输出 JSON：{"verdict":"","summary":"","steps":[{"step":"","ok":true,"comment":""}],"errorStep":"","why":"","concept":"","hint":""}';
-  const VERIFY_SYS = '你是一名独立的数学审题老师。下面给你一段 OCR 出的题目/学生作答，以及另一位 AI 的批改结果。请**不要相信它**，自己独立重新推导一遍，再检查那份批改：1) 对学生每一步的对错判断是否准确；2) 总 verdict 是否正确；3) 有没有漏判或误判。只输出 JSON：{"agree":true/false,"verdict":"correct|partly|wrong|notmath","summary":"一句话结论","steps":[{"step":"","ok":true,"comment":""}],"errorStep":"","why":"","concept":"","hint":"","note":"你与第一次批改不同的地方（一致就写空字符串）"}';
-  const ARB_SYS = '你是数学教研组长。下面是同一份学生作答的两次批改（有分歧）。请你重新推导，指出谁对谁错，并给出最终批改。只输出 JSON：{"verdict":"correct|partly|wrong|notmath","summary":"","steps":[{"step":"","ok":true,"comment":""}],"errorStep":"","why":"","concept":"","hint":""}';
-  let photo = { dataUrl: '', ocr: '', note: '', result: null, busy: '', error: '', fileName: '' };
+  const GRADE_SYS = '你是一名耐心、严谨的初中数学老师，正在批改学生的作答。输入分【题目】【学生作答】【补充说明】三部分。批改流程：1. 先在草稿里独立把这道题完整解一遍，得到标准过程和最终答案；再拿【学生作答】逐步对照。2. 只批改【学生作答】里真实写出的步骤。绝对不要凭空添加学生没写的步骤；印刷答案、例题、你自己推导的步骤都不算学生写的；steps 里每一步必须能在【学生作答】原文中找到。3. 判断每一步本身对不对；如果某一步数学上正确，只是学生还没写完后面的步骤，这一步 ok 必须为 true，不要把它说成错。是否做完由 verdict 体现。4. 检查学生是否达到题目要求的最终形式：例如“分解因式”必须化成几个整式相乘、每个因式分解到底（不能再提取公因式或套公式）；只做到一半（如 (x-y)(x+y)+(x-y)）只能判 partly，并在 hint 指出下一步。“解方程”要求求出未知数的值。“计算结果”才需要展开。5. 【补充说明】只是学生的提问或提示，不算作答；如果学生提了问题（例如“然后怎么写”），在 hint 里回答。6. verdict 只能是：correct（正确且完整，最终形式也对）、partly（有对的部分但没做完或有错）、wrong（有明确错误）、needwork（学生没写任何作答，或只写了问题/求助）、notmath（不是数学题或看不清）。7. 若【学生作答】为空或只是提问：verdict=needwork，steps=[]，不要猜学生写了什么。8. steps 最多 8 条：{step:"学生写的这一步（照原文）", ok:true/false, comment:"为什么对/错"}。errorStep 第一处错（没有填空字符串）；why 为什么错、反映哪个概念没懂；concept 知识点；hint 下一步提示或回答学生提问；summary 一句话总评。只输出 JSON：{"verdict":"","summary":"","steps":[{"step":"","ok":true,"comment":""}],"errorStep":"","why":"","concept":"","hint":""}';
+  const VERIFY_SYS = '你是独立复核的数学老师。给你题目、学生作答和第一次批改。请自己独立把题完整做一遍，然后只检查：A. 第一次批改有没有把学生没写的内容当成学生写的（编造）；B. 学生每一步的对错判断对不对（学生写对了却被判错也算误判；学生只是没往下写，不等于写的一步错）；C. 学生是否达到题目要求的最终形式（例如分解因式要化成乘积且分解到底，停在中途应 partly），verdict 是否合适。如果第一次批改基本正确，就 agree=true，verdict 写第一次批改的 verdict（必须相同）；只有发现明确错误才 agree=false，verdict 写你认为正确的值，reason 一句话说明。只输出 JSON：{"agree":true,"verdict":"correct|partly|wrong|needwork|notmath","reason":""}';
+  const ARB_SYS = '你是数学教研组长。两位老师对同一份学生作答的批改有分歧。请你自己独立把这道题完整做一遍，再给出最终批改。只批改【学生作答】里真实写出的步骤，不能把例题/印刷答案/你推导的步骤当成学生写的；不要因为学生没写完就把正确的一步判错；注意题目要求的最终形式。只输出 JSON：{"verdict":"correct|partly|wrong|needwork|notmath","summary":"","steps":[{"step":"","ok":true,"comment":""}],"errorStep":"","why":"","concept":"","hint":""}';
+  const HINT_SYS = '你是耐心、严谨的初中数学老师。学生只发了题目，还没有写任何作答（或者只问了“怎么写”）。请先在草稿里把这道题完整、正确地解出来，再倒推给思路引导；不要给最终答案，但方法和公式必须正确。输出 JSON：{"concept":"涉及的知识点","summary":"这道题在问什么、整体思路一句话","need":"题目要求（做到什么形式才算完成，例如因式分解要化成乘积且分解到底）","steps":[{"title":"第 1 步","detail":"这一步的方法提示（不要写出最终答案）"}],"key":"关键方法/公式","pitfall":"最容易错的地方","hint":"请他先动手做的第一步"}。steps 最多 4 条；确保思路能真正解出这道题，不能套错公式；如果题目信息不全，在 summary 里说明还缺什么。';
+  let photo = { dataUrl: '', q: '', a: '', note: '', result: null, busy: '', error: '', fileName: '', ocrDone: false };
+  function resetPhoto() { photo = { dataUrl: '', q: '', a: '', note: '', result: null, busy: '', error: '', fileName: '', ocrDone: false }; }
 
   function compressImageFile(file, maxW) {
     return new Promise((resolve, reject) => {
       const img = new Image(); const url = URL.createObjectURL(file);
       img.onload = () => {
-        const scale = Math.min(1, (maxW || 1200) / img.width);
+        const scale = Math.min(1, (maxW || 1600) / img.width);
         const cv = document.createElement('canvas'); cv.width = Math.round(img.width * scale); cv.height = Math.round(img.height * scale);
         cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
         URL.revokeObjectURL(url);
-        resolve(cv.toDataURL('image/jpeg', 0.82));
+        resolve(cv.toDataURL('image/jpeg', 0.86));
       };
       img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('图片读不出来')); };
       img.src = url;
     });
   }
 
-  function renderPhoto() {
-    const r = photo.result;
-    let html = `<div class="quiz-head">
-        <button class="small muted" id="ph-back">‹ 首页</button>
-        <span class="small muted">拍照批改 · 初中数学</span>
-      </div>
-      <div class="card" style="padding:15px 16px 13px">
-        <h2 class="serif" style="margin:0 0 4px;font-size:21px">📷 拍大题，让 AI 批改</h2>
-        <div class="small muted">上传手写解题过程（拍照或相册）。AI 会 OCR 认字、逐步骤检查，指出第一处错在哪、为什么错、哪个概念没懂，再给你下一步提示。</div>
-      </div>
-      <div class="card" style="padding:13px 14px;margin-top:12px">
-        <input id="photo-file" type="file" accept="image/*" capture="environment" style="display:none">
-        <button class="btn primary block" id="photo-pick">${photo.dataUrl ? '换一张图片' : '📷 拍照 / 选择图片'}</button>
-        ${photo.dataUrl ? `<img class="photo-preview" src="${photo.dataUrl}" alt="预览">` : ''}
-        <textarea id="photo-note" class="fill-textarea" placeholder="补充说明（可选）：例如「题目在第一行，帮我看看第 2 步对不对」">${esc(photo.note)}</textarea>
-        ${photo.error ? `<div class="q-feedback bad" style="margin-top:8px"><b>出了点问题</b>${esc(photo.error)}</div>` : ''}
-        ${photo.dataUrl ? `<button class="btn primary block" id="photo-start" style="margin-top:10px" ${photo.busy ? 'disabled' : ''}>${photo.busy === 'ocr' ? 'AI 正在识别图片…' : (photo.busy === 'grade' ? 'AI 正在批改…' : (photo.ocr ? '重新识别图片' : '开始批改'))}</button>` : ''}
-      </div>`;
-    if (photo.ocr || photo.busy === 'ocr') {
-      html += `<div class="card" style="padding:13px 14px;margin-top:12px">
-        <div class="spread"><b class="serif">识别到的内容（可修改）</b><span class="small muted">OCR 可能认错字，可先改对</span></div>
-        <textarea id="photo-ocr" class="fill-textarea" style="min-height:110px" placeholder="识别结果会出现在这里，也可以直接打字">${esc(photo.ocr)}</textarea>
-        <button class="btn primary block" id="photo-grade" style="margin-top:9px" ${photo.busy ? 'disabled' : ''}>${photo.busy === 'grade' ? 'AI 正在批改…' : '让 AI 批改这份作答'}</button>
-      </div>`;
+  function pickField(o, names) {
+    if (!o || typeof o !== 'object') return '';
+    for (const k of Object.keys(o)) {
+      const kk = k.replace(/[:\s]/g, '').toLowerCase();
+      if (names.includes(kk) && typeof o[k] === 'string') return o[k];
     }
-    if (r) {
-      const vmap = { correct: ['✅ 做对了', 'ok'], partly: ['◐ 对了一半', 'warn'], wrong: ['✗ 有错误', 'bad'], notmath: ['？ 看不清/不是数学题', 'warn'] };
-      const v = vmap[r.verdict] || vmap.partly;
-      html += `<div class="diag fade" style="margin-top:14px">
-        <span class="verdict ${v[1]}">${v[0]}</span>
-        <h3 style="margin-top:8px">${esc(r.concept || '批改结果')}</h3>
-        ${r.recheck === 'ok' ? `<div class="recheck ok">✓ 已独立复核：结论一致</div>` : ''}
-        ${r.recheck === 'fixed' ? `<div class="recheck fixed">✓ 复核发现分歧，已重新推导修正${r.recheckNote ? '：' + esc(r.recheckNote) : ''}</div>` : ''}
-        ${r.recheck === 'conflict' ? `<div class="recheck warn">⚠ 两次复核仍有分歧，请对照原题或问老师${r.recheckNote ? '：' + esc(r.recheckNote) : ''}</div>` : ''}
-        ${r.summary ? `<p class="muted" style="margin:2px 0 8px;font-size:14px">${esc(r.summary)}</p>` : ''}
-        ${(r.steps && r.steps.length) ? `<div class="photo-steps">` + r.steps.map(st => `<div class="pr-step ${st.ok ? 'ok' : 'bad'}"><span class="pr-mark">${st.ok ? '✓' : '✗'}</span><div><b>${esc(st.step || '')}</b>${st.comment ? `<span>${esc(st.comment)}</span>` : ''}</div></div>`).join('') + `</div>` : ''}
-        ${r.errorStep ? `<div class="bp">第一处错：${esc(r.errorStep)}</div>` : ''}
-        ${r.why ? `<div class="hint"><b>为什么错：</b>${esc(r.why)}</div>` : ''}
-        ${r.hint ? `<div class="hint" style="margin-top:6px"><b>下一步：</b>${esc(r.hint)}</div>` : ''}
-      </div>
-      <div class="q-actions" style="margin-top:12px"><button class="btn primary block" id="photo-again">再批改一张</button></div>`;
-    }
-    html += `<div class="small muted" style="margin:14px 2px 0">AI 批改仅供参考：识别或判断可能出错，请对照原题核对。</div>`;
-    main.innerHTML = html;
-    window.scrollTo({ top: 0 });
+    return '';
+  }
 
-    $('#ph-back').addEventListener('click', () => { photo = { dataUrl: '', ocr: '', note: '', result: null, busy: '', error: '', fileName: '' }; nav('home'); });
-    const file = $('#photo-file');
-    $('#photo-pick').addEventListener('click', () => file.click());
-    file.addEventListener('change', async () => {
-      const f = file.files && file.files[0]; if (!f) return;
-      try {
-        photo.dataUrl = await compressImageFile(f, 1200); photo.ocr = ''; photo.result = null; photo.error = ''; photo.fileName = f.name;
-      } catch (e) { photo.error = e.message; }
-      renderPhoto();
-    });
-    const note = $('#photo-note'); if (note) note.addEventListener('input', () => { photo.note = note.value; });
-    const start = $('#photo-start'); if (start) start.addEventListener('click', runPhotoOCR);
-    const ocrTa = $('#photo-ocr'); if (ocrTa) ocrTa.addEventListener('input', () => { photo.ocr = ocrTa.value; });
-    const gradeBtn = $('#photo-grade'); if (gradeBtn) gradeBtn.addEventListener('click', runPhotoGrade);
-    const again = $('#photo-again'); if (again) again.addEventListener('click', () => { photo = { dataUrl: '', ocr: '', note: '', result: null, busy: '', error: '', fileName: '' }; renderPhoto(); });
+  // 用带数学专用提示词的视觉模型识别：只抄手写过程，不抄印刷答案、不自己解题
+  async function visionOCR(imageDataUrl, note) {
+    const userText = `图里是一页数学作业/练习册，有印刷题目，也可能有学生手写的解题过程。
+用户的补充说明（可能是他提问或指定看哪道题，不代表他写了答案）：${note || '（无）'}
+
+请做 OCR 文字识别，不要解题：
+1. 找到最符合说明的那道题（没有说明就找有手写过程的那道），照抄题干，题干里要带上原来的算式。
+2. 找到这道题下方**全部**学生手写的行（可能有 1 行到 4 行），从上到下逐行照抄，一行都不要漏。等号、括号、加减号、指数按原样写；不要改对，不要补全，不要自己继续解。如果学生写的步骤本身不完整也照抄。
+3. 只抄学生手写笔迹，不抄印刷字；忽略印刷的例题解答、思路指引答案、页眉页脚、其他题目。
+4. 如果图中没有学生手写作答（只有印刷题目），answer 必须是空字符串，hasAnswer=false。不要输出任何学生没写的式子。
+5. 只输出 JSON：{"question":"题干（含题号和算式）","answer":"学生手写内容全部行，用\\n分隔；没有就空","hasAnswer":true/false}`;
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 45000);
+    let r;
+    try {
+      r = await fetch(AI_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal,
+        body: JSON.stringify({
+          model: 'glm-4v-flash',
+          messages: [
+            { role: 'system', content: '你是严谨的初中数学作业文字识别器。只照抄图中文字，不推理、不补全、不批改、不解题，只输出 JSON。' },
+            { role: 'user', content: [
+              { type: 'image_url', image_url: { url: imageDataUrl } },
+              { type: 'text', text: userText }
+            ] }
+          ],
+          temperature: 0.1, max_tokens: 900
+        })
+      });
+    } finally { clearTimeout(tm); }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    const c = (d && d.choices && d.choices[0] && d.choices[0].message && (d.choices[0].message.content || '')) || '';
+    const m = c.match(/\{[\s\S]*\}/); if (!m) throw new Error('识别返回格式不对');
+    let obj; try { obj = JSON.parse(m[0]); } catch (e) { throw new Error('识别返回格式不对'); }
+    const question = pickField(obj, ['question', 'stem', '题目', '题干']).trim();
+    const answer = pickField(obj, ['answer', 'handwriting', 'work', '作答', '答案']).trim();
+    return { question, answer, hasAnswer: !!answer };
   }
 
   async function runPhotoOCR() {
     if (!photo.dataUrl) return;
     photo.busy = 'ocr'; photo.error = ''; renderPhoto();
     try {
-      const r = await fetch(VISION_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: photo.dataUrl }) });
-      if (!r.ok) throw new Error('OCR HTTP ' + r.status);
-      const d = await r.json();
-      photo.ocr = String(d.text || d.pu || '').trim();
-      if (!photo.ocr) photo.error = '没识别到文字，可以在下面手动把题目打进去';
-    } catch (e) { photo.error = '图片识别失败：' + (e.message || e); }
+      const r = await visionOCR(photo.dataUrl, (photo.note || '').trim());
+      photo.q = r.question || '';
+      photo.a = r.answer || '';
+      photo.ocrDone = true;
+      if (!photo.q && !photo.a) photo.error = '没识别到题目或手写内容，可以在下面手动输入';
+      else if (!photo.a) toast('没看到手写作答：只有题目也能让 AI 给思路');
+    } catch (e) {
+      photo.ocrDone = true;
+      photo.error = '图片识别失败：' + ((e && e.message) || e) + '。可以把题目和作答手动输入';
+    }
     photo.busy = ''; renderPhoto();
   }
 
   function cleanGrade(d) {
-    const verdicts = ['correct', 'partly', 'wrong', 'notmath'];
+    const verdicts = ['correct', 'partly', 'wrong', 'needwork', 'notmath'];
     if (!d || typeof d !== 'object') return null;
     if (!verdicts.includes(d.verdict)) d.verdict = 'partly';
     if (!Array.isArray(d.steps)) d.steps = [];
@@ -1303,39 +1293,147 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     return d;
   }
 
+  function cleanHint(d) {
+    if (!d || typeof d !== 'object') return null;
+    if (!Array.isArray(d.steps)) d.steps = [];
+    d.steps = d.steps.slice(0, 5).map(st => ({ title: String(st.title || st.step || ''), detail: String(st.detail || st.comment || '') }));
+    d.mode = 'hint';
+    return d;
+  }
+
+  function renderPhoto() {
+    const r = photo.result;
+    const hasA = !!(photo.a || '').trim();
+    let html = `<div class="quiz-head">
+        <button class="small muted" id="ph-back">‹ 首页</button>
+        <span class="small muted">拍照批改 · 初中数学</span>
+      </div>
+      <div class="card" style="padding:15px 16px 13px">
+        <h2 class="serif" style="margin:0 0 4px;font-size:21px">📷 拍大题，让 AI 批改</h2>
+        <div class="small muted">拍下题目和你的手写过程。AI 只认你手写的内容，逐步骤检查，指出第一处错在哪、为什么错、哪个概念没懂。只拍题目没写也没关系，AI 会给思路提示。</div>
+      </div>
+      <div class="card" style="padding:13px 14px;margin-top:12px">
+        <input id="photo-file" type="file" accept="image/*" capture="environment" style="display:none">
+        <button class="btn primary block" id="photo-pick">${photo.dataUrl ? '换一张图片' : '📷 拍照 / 选择图片'}</button>
+        ${photo.dataUrl ? `<img class="photo-preview" src="${photo.dataUrl}" alt="预览">` : ''}
+        <textarea id="photo-note" class="fill-textarea" placeholder="补充说明（可选）：例如「变式1第(1)」「帮我看第 2 步对不对」">${esc(photo.note)}</textarea>
+        ${photo.error ? `<div class="q-feedback bad" style="margin-top:8px"><b>出了点问题</b>${esc(photo.error)}</div>` : ''}
+        ${photo.dataUrl ? `<button class="btn primary block" id="photo-start" style="margin-top:10px" ${photo.busy ? 'disabled' : ''}>${photo.busy === 'ocr' ? 'AI 正在识别图片…' : (photo.busy === 'grade' ? 'AI 正在批改…' : (photo.ocrDone ? '重新识别图片' : '开始识别'))}</button>` : ''}
+      </div>`;
+    if (photo.ocrDone || photo.busy === 'ocr') {
+      html += `<div class="card" style="padding:13px 14px;margin-top:12px">
+        <div class="spread"><b class="serif">识别结果（可以改）</b><span class="small muted">只认手写的，不认印刷答案</span></div>
+        <div class="small muted" style="margin:7px 0 3px">题目</div>
+        <textarea id="photo-q" class="fill-textarea" style="min-height:64px" placeholder="题目（识别不到可以手动输入）">${esc(photo.q)}</textarea>
+        <div class="small muted" style="margin:9px 0 3px">你的作答（手写过程）</div>
+        <textarea id="photo-a" class="fill-textarea" style="min-height:90px" placeholder="识别到的手写过程会出现在这里；没写就留空，AI 会给思路，也可以自己打字">${esc(photo.a)}</textarea>
+        <button class="btn primary block" id="photo-grade" style="margin-top:9px" ${photo.busy ? 'disabled' : ''}>${photo.busy === 'grade' ? 'AI 正在想…' : (hasA ? '让 AI 批改我的作答' : '还没写？看这道题的思路')}</button>
+      </div>`;
+    }
+    if (r) {
+      if (r.mode === 'hint') {
+        html += `<div class="diag fade" style="margin-top:14px">
+          <span class="verdict warn">💡 思路提示</span>
+          <h3 style="margin-top:8px">${esc(r.concept || '这道题怎么做')}</h3>
+          ${r.summary ? `<p class="muted" style="margin:2px 0 8px;font-size:14px">${esc(r.summary)}</p>` : ''}
+          ${r.need ? `<div class="ex-line"><b>题目要求：</b>${esc(r.need)}</div>` : ''}
+          ${(r.steps && r.steps.length) ? `<ol class="ex-steps">` + r.steps.map(st => `<li><b>${esc(st.title || '')}</b>${st.detail ? `<span>${esc(st.detail)}</span>` : ''}</li>`).join('') + `</ol>` : ''}
+          ${r.key ? `<div class="hint"><b>关键方法：</b>${esc(r.key)}</div>` : ''}
+          ${r.pitfall ? `<div class="hint" style="margin-top:6px"><b>易错点：</b>${esc(r.pitfall)}</div>` : ''}
+          ${r.hint ? `<div class="hint" style="margin-top:6px"><b>先做这一步：</b>${esc(r.hint)}</div>` : ''}
+        </div>
+        <div class="small muted" style="margin:10px 2px 0">这里没有直接给最终答案；你写完后再点上面「让 AI 批改我的作答」。</div>`;
+      } else {
+        const vmap = { correct: ['✅ 做对了', 'ok'], partly: ['◐ 对了一半', 'warn'], wrong: ['✗ 有错误', 'bad'], needwork: ['🤔 还没看到你的作答', 'warn'], notmath: ['？ 看不清/不是数学题', 'warn'] };
+        const v = vmap[r.verdict] || vmap.partly;
+        html += `<div class="diag fade" style="margin-top:14px">
+          <span class="verdict ${v[1]}">${v[0]}</span>
+          <h3 style="margin-top:8px">${esc(r.concept || '批改结果')}</h3>
+          ${r.recheck === 'ok' ? `<div class="recheck ok">✓ 已独立复核：结论一致</div>` : ''}
+          ${r.recheck === 'fixed' ? `<div class="recheck fixed">✓ 复核发现分歧，已重新推导修正${r.recheckNote ? '：' + esc(r.recheckNote) : ''}</div>` : ''}
+          ${r.recheck === 'conflict' ? `<div class="recheck warn">⚠ 两次复核仍有分歧，请对照原题或问老师${r.recheckNote ? '：' + esc(r.recheckNote) : ''}</div>` : ''}
+          ${r.summary ? `<p class="muted" style="margin:2px 0 8px;font-size:14px">${esc(r.summary)}</p>` : ''}
+          ${(r.steps && r.steps.length) ? `<div class="photo-steps">` + r.steps.map(st => `<div class="pr-step ${st.ok ? 'ok' : 'bad'}"><span class="pr-mark">${st.ok ? '✓' : '✗'}</span><div><b>${esc(st.step || '')}</b>${st.comment ? `<span>${esc(st.comment)}</span>` : ''}</div></div>`).join('') + `</div>` : ''}
+          ${r.errorStep ? `<div class="bp">第一处错：${esc(r.errorStep)}</div>` : ''}
+          ${r.why ? `<div class="hint"><b>为什么错：</b>${esc(r.why)}</div>` : ''}
+          ${r.hint ? `<div class="hint" style="margin-top:6px"><b>下一步：</b>${esc(r.hint)}</div>` : ''}
+        </div>`;
+      }
+      html += `<div class="q-actions" style="margin-top:12px"><button class="btn primary block" id="photo-again">再批改一张</button></div>`;
+    }
+    html += `<div class="small muted" style="margin:14px 2px 0">AI 批改仅供参考：识别或判断可能出错，请对照原题核对。</div>`;
+    main.innerHTML = html;
+    window.scrollTo({ top: 0 });
+
+    $('#ph-back').addEventListener('click', () => { resetPhoto(); nav('home'); });
+    const file = $('#photo-file');
+    $('#photo-pick').addEventListener('click', () => file.click());
+    file.addEventListener('change', async () => {
+      const f = file.files && file.files[0]; if (!f) return;
+      try {
+        photo.dataUrl = await compressImageFile(f, 1600); photo.q = ''; photo.a = ''; photo.result = null; photo.error = ''; photo.fileName = f.name; photo.ocrDone = false;
+      } catch (e) { photo.error = e.message; }
+      renderPhoto();
+    });
+    const note = $('#photo-note'); if (note) note.addEventListener('input', () => { photo.note = note.value; });
+    const qTa = $('#photo-q'); if (qTa) qTa.addEventListener('input', () => { photo.q = qTa.value; });
+    const aTa = $('#photo-a'); if (aTa) aTa.addEventListener('input', () => {
+      photo.a = aTa.value;
+      const gb = $('#photo-grade'); if (gb && !photo.busy) gb.textContent = aTa.value.trim() ? '让 AI 批改我的作答' : '还没写？看这道题的思路';
+    });
+    const start = $('#photo-start'); if (start) start.addEventListener('click', runPhotoOCR);
+    const gradeBtn = $('#photo-grade'); if (gradeBtn) gradeBtn.addEventListener('click', runPhotoGrade);
+    const again = $('#photo-again'); if (again) again.addEventListener('click', () => { resetPhoto(); renderPhoto(); });
+  }
+
   async function runPhotoGrade() {
-    const ta = $('#photo-ocr'); if (ta) photo.ocr = ta.value;
-    if (!(photo.ocr || '').trim()) { toast('先确认/输入题目和作答内容'); return; }
+    const qTa = $('#photo-q'); if (qTa) photo.q = qTa.value;
+    const aTa = $('#photo-a'); if (aTa) photo.a = aTa.value;
+    const nTa = $('#photo-note'); if (nTa) photo.note = nTa.value;
+    const question = (photo.q || '').trim();
+    const answer = (photo.a || '').trim();
+    const note = (photo.note || '').trim();
+    if (!question && !answer) { toast('先识别图片，或把题目和作答打进去'); return; }
     photo.busy = 'grade'; photo.error = ''; renderPhoto();
     const usedDS = dsEnabled();
     try {
-      const userMsg = `学生上传的题目/解题内容（OCR 识别，可能有误差）：\n${photo.ocr}\n${photo.note ? '\n补充说明：' + photo.note : ''}\n\n请批改并输出 JSON。`;
+      // 没有实际作答（只拍了题目 / 只问了怎么写）→ 只给思路提示，不做批改
+      if (!answer) {
+        const msg = `【题目】\n${question || '（没识别到题干）'}\n${note ? '\n【学生的提问/补充】\n' + note + '\n' : ''}\n学生还没有写任何作答。请只给思路引导，不要给最终答案，输出 JSON。`;
+        const h = cleanHint(await askAI(HINT_SYS, msg, 1400));
+        if (!h) throw new Error('bad hint json');
+        photo.result = h;
+        photo.busy = ''; renderPhoto();
+        return;
+      }
+      const base = `【题目】\n${question || '（没识别到题干）'}\n\n【学生作答（手写/OCR，可能有识别误差）】\n${answer}\n${note ? `\n【补充说明（学生的提问或提示，不算作答）】\n${note}\n` : ''}`;
+      const userMsg = base + '\n请只根据【学生作答】里真实写出的内容批改，输出 JSON。';
       let d = cleanGrade(await askAI(GRADE_SYS, userMsg, 1800));
       if (!d) throw new Error('bad grade json');
       // 第二次独立复核：优先用另一家模型交叉验证（DeepSeek ↔ 免费 glm-4-flash）
-      let recheck = 'failed', note = '';
+      let recheck = 'failed', noteV = '';
       try {
-        const vMsg = `学生作答（OCR）：\n${photo.ocr}\n${photo.note ? '\n补充说明：' + photo.note : ''}\n\n第一次批改结果（仅供参考，可能有错）：\n${JSON.stringify(d)}\n\n请独立重新推导，判断这份批改是否正确。`;
+        const vMsg = base + `\n\n第一次批改结果（仅供参考，可能有错）：\n${JSON.stringify(d)}\n\n请独立复核，输出 JSON。`;
         let v = null;
         if (usedDS) {
-          try { v = await llmChat(VERIFY_SYS, vMsg, 'glm-4-flash', 1600); } catch (e1) { v = await dsChat(VERIFY_SYS, vMsg, 1600); }
+          try { v = await llmChat(VERIFY_SYS, vMsg, 'glm-4-flash', 800); } catch (e1) { v = await dsChat(VERIFY_SYS, vMsg, 800); }
         } else {
-          v = await llmChat(VERIFY_SYS, vMsg, 'glm-4-flash', 1600);
+          v = await llmChat(VERIFY_SYS, vMsg, 'glm-4-flash', 800);
         }
-        if (v && v.agree === true) { recheck = 'ok'; note = v.note || ''; }
+        if (v && v.agree === true) { recheck = 'ok'; noteV = v.reason || ''; }
         else if (v && v.agree === false) {
           // 两次不一致：请主模型当“教研组长”仲裁
           try {
-            const aMsg = `学生作答（OCR）：\n${photo.ocr}\n${photo.note ? '\n补充说明：' + photo.note : ''}\n\n第一次批改：\n${JSON.stringify(d)}\n\n独立复核（不同意第一次）：\n${JSON.stringify(v)}\n\n请重新推导，给出最终批改 JSON。`;
+            const aMsg = base + `\n\n第一次批改：\n${JSON.stringify(d)}\n\n独立复核不同意第一次（复核意见）：\n${JSON.stringify(v)}\n\n请自己重新完整推导，给出最终批改 JSON。`;
             const adj = cleanGrade(await askAI(ARB_SYS, aMsg, 1800));
-            if (adj) { d = adj; recheck = 'fixed'; note = v.note || ''; }
-            else { recheck = 'conflict'; note = v.note || ''; }
-          } catch (e2) { recheck = 'conflict'; note = v.note || ''; }
+            if (adj) { d = adj; recheck = 'fixed'; noteV = v.reason || ''; }
+            else { recheck = 'conflict'; noteV = v.reason || ''; }
+          } catch (e2) { recheck = 'conflict'; noteV = v.reason || ''; }
         }
       } catch (ev) { recheck = 'failed'; }
-      d.recheck = recheck; d.recheckNote = note;
+      d.recheck = recheck; d.recheckNote = noteV;
       photo.result = d;
-    } catch (e) { photo.error = 'AI 批改失败：' + (e.message || e); }
+    } catch (e) { photo.error = 'AI 批改失败：' + ((e && e.message) || e); }
     photo.busy = ''; renderPhoto();
   }
 
