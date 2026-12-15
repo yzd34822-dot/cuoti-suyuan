@@ -19,6 +19,61 @@
   let store = loadStore();
 
   const IS_MINE_APP = /CuotiMine/.test(navigator.userAgent || '');
+const TTS_URL = 'https://cantogo-hk.netlify.app/api/tts';
+let ttsOn = true;
+try { if (localStorage.getItem('cuoti.tts') === '0') ttsOn = false; } catch (e) {}
+let ttsQueue = [], ttsToken = 0, ttsAudio = null;
+function stopTTS() { ttsToken++; ttsQueue = []; if (ttsAudio) { try { ttsAudio.pause(); } catch (e) {} ttsAudio = null; } }
+function ttsCleanText(t) {
+  return String(t || '')
+    .replace(/²/g, '的平方').replace(/³/g, '的立方').replace(/√/g, '根号').replace(/×/g, '乘').replace(/·/g, '乘').replace(/÷/g, '除以')
+    .replace(/±/g, '正负').replace(/≤/g, '小于等于').replace(/≥/g, '大于等于').replace(/≠/g, '不等于').replace(/∠/g, '角').replace(/△/g, '三角形')
+    .replace(/π/g, '派').replace(/°/g, '度').replace(/["“”]/g, '').replace(/\n+/g, '，').replace(/\s+/g, ' ').trim();
+}
+function splitForTts(text, maxLen) {
+  const segs = []; let cur = '';
+  for (const ch of text) {
+    cur += ch;
+    if (/[。！？；.!?;]/.test(ch) && cur.length >= 60) { segs.push(cur); cur = ''; }
+    else if (cur.length >= maxLen) { segs.push(cur); cur = ''; }
+  }
+  if (cur.trim()) segs.push(cur);
+  return segs;
+}
+function speakText(text) {
+  stopTTS();
+  if (!ttsOn) return;
+  const clean = ttsCleanText(text);
+  if (!clean) return;
+  const segs = splitForTts(clean, 150);
+  const token = ++ttsToken;
+  let i = 0;
+  const next = () => {
+    if (token !== ttsToken || i >= segs.length) return;
+    const url = TTS_URL + '?lang=zh&text=' + encodeURIComponent(segs[i++]);
+    const a = new Audio(url); ttsAudio = a;
+    a.onended = next;
+    a.onerror = next;
+    const pr = a.play(); if (pr && pr.catch) pr.catch(() => {});
+  };
+  next();
+}
+function explainSpeechText(d) {
+  const parts = [];
+  if (d.summary) parts.push(d.summary);
+  (d.steps || []).forEach((st, i) => parts.push('第' + (i + 1) + '步，' + (st.title || '') + '。' + (st.detail || '')));
+  if (d.key) parts.push('关键：' + d.key);
+  if (d.pitfall) parts.push('易错：' + d.pitfall);
+  if (d.hint) parts.push('下一步：' + d.hint);
+  return parts.join('。');
+}
+function setTtsOn(v) {
+  ttsOn = !!v;
+  try { localStorage.setItem('cuoti.tts', ttsOn ? '1' : '0'); } catch (e) {}
+  if (!ttsOn) stopTTS();
+  document.querySelectorAll('[data-tts-toggle]').forEach(b => { b.classList.toggle('on', ttsOn); b.textContent = ttsOn ? '🔊 朗读开' : '🔇 朗读关'; });
+}
+
 const AI_API = 'https://cantogo-hk.netlify.app/api/translate';
 const VISION_API = 'https://cantogo-hk.netlify.app/api/vision';
 const DIAG_SYS = '你是「错题溯源」的数学诊断老师。学生做错了一道题，并（可选地）说了他的思路。你要判断他真正卡住的是哪一个前置概念，而不是笼统地说粗心或"这题不会"。规则：1. 只依据学生真的说过的内容判断；不要编造他没说过的话。如果他没说思路，就根据题目所依赖的概念与权重，选最可能的主考点/前置概念。2. conceptId 必须来自给出的 candidates 列表。优先选具体的前置概念，不要选笼统的"计算"。3. 不要直接给出这道题的最终答案；给一个能让他自己迈下一步的提示（hint）和一个追问（followup）。4. breakpoint 用一句话复述他思路里断掉或出错的地方（如果他没说思路，写"没有说思路，按题目依赖推断"）。5. 输出严格 JSON，字段：verdict、conceptId、conceptName、confidence、breakpoint、why、hint、reviewRef、followup。';
@@ -95,7 +150,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   /* ---------- 导航 ---------- */
   function nav(v) {
     view = v; sheetOpen = false; $('#sheet').classList.add('hidden');
-    mapActive = false; if (mapRaf) { cancelAnimationFrame(mapRaf); mapRaf = 0; }
+    stopTTS(); mapActive = false; if (mapRaf) { cancelAnimationFrame(mapRaf); mapRaf = 0; }
     document.querySelectorAll('#tabbar button').forEach(b => {
       b.classList.toggle('on', b.dataset.nav === v || (v === 'quiz' && b.dataset.nav === 'home') || (v === 'photo' && b.dataset.nav === 'home') || (v === 'concept' && b.dataset.nav === 'map'));
     });
@@ -203,7 +258,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const fresh = pool.filter(q => !seen.has(q.id));
     let list = shuffle(fresh).slice(0, N);
     if (list.length < N) list = list.concat(shuffle(pool.filter(q => seen.has(q.id))).slice(0, N - list.length));
-    session = { grade, chapter, diff, list, idx: 0, state: 'answering', selected: null, fillText: '', wrong: false, diag: null, analyzed: false, reasoning: '', correct: 0, explainData: null, explainLoading: false, thinkOpen: false, genBusy: false };
+    session = { grade, chapter, diff, list, idx: 0, state: 'answering', selected: null, fillText: '', wrong: false, diag: null, analyzed: false, reasoning: '', correct: 0, explainData: null, explainLoading: false, thinkOpen: false, genBusy: false, followupDraft: '', followups: [], followupLoading: false };
     view = 'quiz'; nav('quiz');
   }
 
@@ -288,13 +343,31 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       if (session.explainData) {
         const ex = session.explainData;
         html += `<div class="explain-card fade">
-          <div class="ex-tag">AI 讲解</div>
+          <div class="spread" style="margin-bottom:4px"><span class="ex-tag">AI 讲解</span><button class="tts-toggle ${ttsOn ? 'on' : ''}" data-tts-toggle>${ttsOn ? '🔊 朗读开' : '🔇 朗读关'}</button></div>
           ${ex.summary ? `<p class="ex-sum">${esc(ex.summary)}</p>` : ''}
           ${(ex.steps || []).length ? `<ol class="ex-steps">` + ex.steps.map(st => `<li><b>${esc(st.title || '')}</b>${st.detail ? `<span>${esc(st.detail)}</span>` : ''}</li>`).join('') + `</ol>` : ''}
           ${ex.key ? `<div class="ex-line"><b>关键：</b>${esc(ex.key)}</div>` : ''}
           ${ex.pitfall ? `<div class="ex-line"><b>易错：</b>${esc(ex.pitfall)}</div>` : ''}
           ${ex.hint ? `<div class="ex-line"><b>下一步：</b>${esc(ex.hint)}</div>` : ''}
         </div>
+        <div class="ask-more card">
+          <div class="spread"><b class="serif">还是不懂？</b><span class="small muted">写下来或按🎤说，让 AI 再讲一遍</span></div>
+          <textarea id="followup" class="fill-textarea" style="min-height:56px" placeholder="比如：为什么这一步要这样变？我还是没懂……">${esc(session.followupDraft || '')}</textarea>
+          <div class="row" style="gap:8px;margin-top:8px">
+            <button class="mic-btn small" id="btn-mic-follow" style="padding:9px 12px">🎤 说</button>
+            <button class="btn primary small" id="btn-follow" style="flex:1" ${session.followupLoading ? 'disabled' : ''}>${session.followupLoading ? 'AI 正在重新讲解…' : '让 AI 再讲一遍'}</button>
+          </div>
+        </div>
+        ${(session.followups || []).map(f => `<div class="explain-card fade">
+          <div class="ex-tag">你的问题</div>
+          <p class="ex-sum">${esc(f.q)}</p>
+          <div class="spread" style="margin-bottom:2px"><span class="ex-tag" style="background:#fdf1d8;color:#7a530b">AI 再讲</span><button class="tts-toggle ${ttsOn ? 'on' : ''}" data-tts-toggle>${ttsOn ? '🔊 朗读开' : '🔇 朗读关'}</button></div>
+          ${f.data.summary ? `<p class="ex-sum">${esc(f.data.summary)}</p>` : ''}
+          ${(f.data.steps || []).length ? `<ol class="ex-steps">` + f.data.steps.map(st => `<li><b>${esc(st.title || '')}</b>${st.detail ? `<span>${esc(st.detail)}</span>` : ''}</li>`).join('') + `</ol>` : ''}
+          ${f.data.key ? `<div class="ex-line"><b>关键：</b>${esc(f.data.key)}</div>` : ''}
+          ${f.data.pitfall ? `<div class="ex-line"><b>易错：</b>${esc(f.data.pitfall)}</div>` : ''}
+          ${f.data.hint ? `<div class="ex-line"><b>下一步：</b>${esc(f.data.hint)}</div>` : ''}
+        </div>`).join('')}
         <div class="q-actions" style="margin-top:12px">
           <button class="btn ghost" id="btn-next">下一题</button>
           <button class="btn primary" id="btn-gen-similar" ${session.genBusy ? 'disabled' : ''}>${session.genBusy ? 'AI 正在出题并复核…' : '✨ 出一道同类题'}</button>
@@ -352,6 +425,12 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const nextC = $('#btn-next-concept'); if (nextC) nextC.addEventListener('click', nextSameConcept);
     const genBtns = main.querySelectorAll('#btn-gen-similar'); genBtns.forEach(b => b.addEventListener('click', genSimilarQuestion));
     const exBtn = $('#btn-explain'); if (exBtn) exBtn.addEventListener('click', explainQuestion);
+    main.querySelectorAll('[data-tts-toggle]').forEach(b => b.addEventListener('click', () => setTtsOn(!ttsOn)));
+    const follow = $('#followup');
+    if (follow) follow.addEventListener('input', () => { session.followupDraft = follow.value; });
+    const followBtn = $('#btn-follow'); if (followBtn) followBtn.addEventListener('click', sendFollowup);
+    const micFollow = $('#btn-mic-follow');
+    if (micFollow && follow) micFollow.addEventListener('click', () => startVoice(micFollow, follow, v => { session.followupDraft = v; }));
     const openThink = $('#btn-open-think'); if (openThink) openThink.addEventListener('click', () => { session.thinkOpen = !session.thinkOpen; renderQuiz(); });
     const nextThink = $('#btn-next-think'); if (nextThink) nextThink.addEventListener('click', goNext);
     const analyzeBtn = $('#btn-analyze'); if (analyzeBtn) analyzeBtn.addEventListener('click', () => {
@@ -364,8 +443,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
 
   function goNext() {
     session.idx++; session.state = 'answering'; session.selected = null; session.fillText = ''; session.wrong = false;
-    session.diag = null; session.reasoning = ''; session.recIdx = null; session.explainData = null; session.thinkOpen = false; session.genBusy = false;
-    window.scrollTo({ top: 0 }); renderQuiz();
+    session.diag = null; session.reasoning = ''; session.recIdx = null; session.explainData = null; session.thinkOpen = false; session.genBusy = false; session.followupDraft = ''; session.followups = []; session.followupLoading = false; stopTTS(); session.followupDraft = ''; session.followups = []; session.followupLoading = false;
+    stopTTS(); window.scrollTo({ top: 0 }); renderQuiz();
   }
 
   function submitAnswer() {
@@ -513,6 +592,51 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     return out;
   }
 
+  function startVoice(btn, ta, onUpdate) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { btn.addEventListener('click', () => toast('这个浏览器不支持语音输入，直接打字吧')); return; }
+    let rec = null, on = false;
+    btn.addEventListener('click', () => {
+      if (on && rec) { try { rec.stop(); } catch (e) {} return; }
+      try {
+        rec = new SR(); rec.lang = 'zh-CN'; rec.continuous = true; rec.interimResults = true;
+        let base = ta.value;
+        rec.onstart = () => { on = true; btn.classList.add('rec'); btn.textContent = '● 正在听…'; };
+        rec.onresult = e => {
+          let interim = '';
+          for (let i = e.resultIndex; i < e.results.length; i++) {
+            if (e.results[i].isFinal) base += e.results[i][0].transcript; else interim += e.results[i][0].transcript;
+          }
+          ta.value = base + interim; if (onUpdate) onUpdate(ta.value);
+        };
+        rec.onend = () => { on = false; btn.classList.remove('rec'); btn.textContent = '🎤 说'; };
+        rec.onerror = () => { toast('语音识别失败，打字也行'); };
+        rec.start();
+      } catch (e) { toast('语音输入启动失败，打字也行'); }
+    });
+  }
+
+  async function sendFollowup() {
+    const q = curQ(); if (!q || session.followupLoading) return;
+    const ta = $('#followup');
+    const ask = ((ta ? ta.value : session.followupDraft) || '').trim();
+    if (!ask) { toast('先写/说一下你哪里不懂'); return; }
+    session.followupDraft = ask; session.followupLoading = true; renderQuiz();
+    try {
+      const prev = session.explainData ? explainSpeechText(session.explainData) : '';
+      const user = `原题：${q.stem}\n${q.type === 'fill' ? '' : '选项：' + (q.options || []).map((o, i) => 'ABCD'[i] + '. ' + o).join('  /  ') + '\n'}正确答案：${q.answer}\n${q.explain ? '原解析：' + q.explain + '\n' : ''}${prev ? '刚才的讲解：' + prev + '\n' : ''}\n学生看完后仍有疑问：「${ask}」\n请针对这个疑问，用更简单、更具体的方式再讲一遍（可以举例子、换一种说法）。只输出合法 JSON（每个字段只写值，不要重复字段名）：{"summary":"","steps":[{"title":"","detail":""}],"key":"","pitfall":"","hint":""}。数学符号用 Unicode。`;
+      const d = await askAI(EXPLAIN_SYS, user, 1200);
+      if (!d || typeof d !== 'object') throw new Error('bad');
+      if (!Array.isArray(d.steps)) d.steps = [];
+      d.steps = d.steps.slice(0, 6).map(x => ({ title: String(x.title || ''), detail: String(x.detail || '') }));
+      const item = { q: ask, data: { summary: String(d.summary || ''), steps: d.steps, key: String(d.key || ''), pitfall: String(d.pitfall || ''), hint: String(d.hint || '') } };
+      session.followups = session.followups || []; session.followups.push(item);
+      session.followupDraft = '';
+      speakText(explainSpeechText(item.data));
+    } catch (e) { toast('AI 再讲失败，稍后再试'); }
+    session.followupLoading = false; renderQuiz();
+  }
+
   async function explainQuestion() {
     const q = curQ(); if (!q || session.explainLoading) return;
     session.explainLoading = true; renderQuiz();
@@ -524,6 +648,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       if (!Array.isArray(d.steps)) d.steps = [];
       d.steps = d.steps.slice(0, 6).map(x => ({ title: String(x.title || ''), detail: String(x.detail || '') }));
       session.explainData = { summary: String(d.summary || ''), steps: d.steps, key: String(d.key || ''), pitfall: String(d.pitfall || ''), hint: String(d.hint || '') };
+      speakText(explainSpeechText(session.explainData));
     } catch (e) { toast('讲解失败，稍后再试'); }
     session.explainLoading = false; renderQuiz();
   }
@@ -558,8 +683,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     qById[newQ.id] = newQ; genQStore.push(newQ);
     try { localStorage.setItem('cuoti.genq', JSON.stringify(genQStore.slice(-60))); } catch (e) {}
     session.list.splice(session.idx + 1, 0, newQ);
-    session.idx++; session.state = 'answering'; session.selected = null; session.fillText = ''; session.wrong = false; session.diag = null; session.reasoning = ''; session.recIdx = null; session.explainData = null; session.thinkOpen = false; session.genBusy = false;
-    window.scrollTo({ top: 0 }); renderQuiz(); toast('AI 出了一道同类题，做完会自动核对');
+    session.idx++; session.state = 'answering'; session.selected = null; session.fillText = ''; session.wrong = false; session.diag = null; session.reasoning = ''; session.recIdx = null; session.explainData = null; session.thinkOpen = false; session.genBusy = false; session.followupDraft = ''; session.followups = []; session.followupLoading = false; stopTTS(); session.followupDraft = ''; session.followups = []; session.followupLoading = false;
+    stopTTS(); window.scrollTo({ top: 0 }); renderQuiz(); toast('AI 出了一道同类题，做完会自动核对');
   }
 
   function nextSameConcept() {
@@ -570,8 +695,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     if (!pool.length) { toast('这个概念的题练完了'); return; }
     const nq = shuffle(pool)[0];
     session.list.splice(session.idx + 1, 0, nq);
-    session.idx++; session.state = 'answering'; session.selected = null; session.fillText = ''; session.wrong = false; session.diag = null; session.reasoning = ''; session.recIdx = null; session.explainData = null; session.thinkOpen = false; session.genBusy = false;
-    window.scrollTo({ top: 0 }); renderQuiz();
+    session.idx++; session.state = 'answering'; session.selected = null; session.fillText = ''; session.wrong = false; session.diag = null; session.reasoning = ''; session.recIdx = null; session.explainData = null; session.thinkOpen = false; session.genBusy = false; session.followupDraft = ''; session.followups = []; session.followupLoading = false; stopTTS(); session.followupDraft = ''; session.followups = []; session.followupLoading = false;
+    stopTTS(); window.scrollTo({ top: 0 }); renderQuiz();
   }
 
   function renderSessionDone() {
