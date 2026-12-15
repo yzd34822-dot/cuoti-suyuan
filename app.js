@@ -837,6 +837,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
 
   /* ---------- 拍大题 · AI 批改 ---------- */
   const GRADE_SYS = '你是一名耐心、严谨的初中数学老师，正在批改学生拍照上传的解题过程（内容来自图片 OCR，可能有识别误差）。请：1. 判断解答：verdict 只能是 correct（正确）、partly（思路对但有错或不完整）、wrong（有错误）、notmath（不是数学题或看不清）。2. 按步骤拆解并逐步检查：steps 数组，每项 {step:"这一步写了什么/做什么", ok:true/false, comment:"为什么对/错"}；指出第一处出错的步骤。3. errorStep：第一处错在哪（没有错误填空字符串）；why：为什么会错、反映出哪个概念没理解；concept：涉及的知识点；hint：给一个不直接给答案的下一步提示（全对则给一句鼓励）；summary：一句话总评。4. 不要凭空编造学生没写的内容；OCR 明显缺失时在 verdict 或 summary 说明。只输出 JSON：{"verdict":"","summary":"","steps":[{"step":"","ok":true,"comment":""}],"errorStep":"","why":"","concept":"","hint":""}';
+  const VERIFY_SYS = '你是一名独立的数学审题老师。下面给你一段 OCR 出的题目/学生作答，以及另一位 AI 的批改结果。请**不要相信它**，自己独立重新推导一遍，再检查那份批改：1) 对学生每一步的对错判断是否准确；2) 总 verdict 是否正确；3) 有没有漏判或误判。只输出 JSON：{"agree":true/false,"verdict":"correct|partly|wrong|notmath","summary":"一句话结论","steps":[{"step":"","ok":true,"comment":""}],"errorStep":"","why":"","concept":"","hint":"","note":"你与第一次批改不同的地方（一致就写空字符串）"}';
+  const ARB_SYS = '你是数学教研组长。下面是同一份学生作答的两次批改（有分歧）。请你重新推导，指出谁对谁错，并给出最终批改。只输出 JSON：{"verdict":"correct|partly|wrong|notmath","summary":"","steps":[{"step":"","ok":true,"comment":""}],"errorStep":"","why":"","concept":"","hint":""}';
   let photo = { dataUrl: '', ocr: '', note: '', result: null, busy: '', error: '', fileName: '' };
 
   function compressImageFile(file, maxW) {
@@ -885,6 +887,9 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       html += `<div class="diag fade" style="margin-top:14px">
         <span class="verdict ${v[1]}">${v[0]}</span>
         <h3 style="margin-top:8px">${esc(r.concept || '批改结果')}</h3>
+        ${r.recheck === 'ok' ? `<div class="recheck ok">✓ 已独立复核：结论一致${r.recheckNote ? '（' + esc(r.recheckNote) + '）' : ''}</div>` : ''}
+        ${r.recheck === 'fixed' ? `<div class="recheck fixed">✓ 复核发现分歧，已重新推导修正${r.recheckNote ? '：' + esc(r.recheckNote) : ''}</div>` : ''}
+        ${r.recheck === 'conflict' ? `<div class="recheck warn">⚠ 两次复核仍有分歧，请对照原题或问老师${r.recheckNote ? '：' + esc(r.recheckNote) : ''}</div>` : ''}
         ${r.summary ? `<p class="muted" style="margin:2px 0 8px;font-size:14px">${esc(r.summary)}</p>` : ''}
         ${(r.steps && r.steps.length) ? `<div class="photo-steps">` + r.steps.map(st => `<div class="pr-step ${st.ok ? 'ok' : 'bad'}"><span class="pr-mark">${st.ok ? '✓' : '✗'}</span><div><b>${esc(st.step || '')}</b>${st.comment ? `<span>${esc(st.comment)}</span>` : ''}</div></div>`).join('') + `</div>` : ''}
         ${r.errorStep ? `<div class="bp">第一处错：${esc(r.errorStep)}</div>` : ''}
@@ -927,17 +932,48 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     photo.busy = ''; renderPhoto();
   }
 
+  function cleanGrade(d) {
+    const verdicts = ['correct', 'partly', 'wrong', 'notmath'];
+    if (!d || typeof d !== 'object') return null;
+    if (!verdicts.includes(d.verdict)) d.verdict = 'partly';
+    if (!Array.isArray(d.steps)) d.steps = [];
+    d.steps = d.steps.slice(0, 8).map(st => ({ step: String(st.step || ''), ok: !!st.ok, comment: String(st.comment || '') }));
+    return d;
+  }
+
   async function runPhotoGrade() {
     const ta = $('#photo-ocr'); if (ta) photo.ocr = ta.value;
     if (!(photo.ocr || '').trim()) { toast('先确认/输入题目和作答内容'); return; }
     photo.busy = 'grade'; photo.error = ''; renderPhoto();
+    const usedDS = !!(aiCfg.use && aiCfg.dsKey);
     try {
       const userMsg = `学生上传的题目/解题内容（OCR 识别，可能有误差）：\n${photo.ocr}\n${photo.note ? '\n补充说明：' + photo.note : ''}\n\n请批改并输出 JSON。`;
-      const d = await askAI(GRADE_SYS, userMsg, 1800)
-      const verdicts = ['correct', 'partly', 'wrong', 'notmath'];
-      if (!verdicts.includes(d.verdict)) d.verdict = 'partly';
-      if (!Array.isArray(d.steps)) d.steps = [];
-      d.steps = d.steps.slice(0, 8).map(st => ({ step: String(st.step || ''), ok: !!st.ok, comment: String(st.comment || '') }));
+      let d = cleanGrade(await askAI(GRADE_SYS, userMsg, 1800));
+      if (!d) throw new Error('bad grade json');
+      // 第二次独立复核：优先用另一家模型交叉验证（DeepSeek ↔ 免费 glm-4-flash）
+      let recheck = 'failed', note = '';
+      try {
+        const vMsg = `学生作答（OCR）：\n${photo.ocr}\n${photo.note ? '\n补充说明：' + photo.note : ''}\n\n第一次批改结果（仅供参考，可能有错）：\n${JSON.stringify(d)}\n\n请独立重新推导，判断这份批改是否正确。`;
+        let v = null;
+        if (usedDS) {
+          try { v = await llmChat(VERIFY_SYS, vMsg, 'glm-4-flash', 1600); } catch (e1) { v = await dsChat(VERIFY_SYS, vMsg, 1600); }
+        } else if (aiCfg.dsKey) {
+          try { v = await dsChat(VERIFY_SYS, vMsg, 1600); } catch (e1) { v = await llmChat(VERIFY_SYS, vMsg, 'glm-4-flash', 1600); }
+        } else {
+          v = await llmChat(VERIFY_SYS, vMsg, 'glm-4-flash', 1600);
+        }
+        if (v && v.agree === true) { recheck = 'ok'; note = v.note || ''; }
+        else if (v && v.agree === false) {
+          // 两次不一致：请主模型当“教研组长”仲裁
+          try {
+            const aMsg = `学生作答（OCR）：\n${photo.ocr}\n${photo.note ? '\n补充说明：' + photo.note : ''}\n\n第一次批改：\n${JSON.stringify(d)}\n\n独立复核（不同意第一次）：\n${JSON.stringify(v)}\n\n请重新推导，给出最终批改 JSON。`;
+            const adj = cleanGrade(await askAI(ARB_SYS, aMsg, 1800));
+            if (adj) { d = adj; recheck = 'fixed'; note = v.note || ''; }
+            else { recheck = 'conflict'; note = v.note || ''; }
+          } catch (e2) { recheck = 'conflict'; note = v.note || ''; }
+        }
+      } catch (ev) { recheck = 'failed'; }
+      d.recheck = recheck; d.recheckNote = note;
       photo.result = d;
     } catch (e) { photo.error = 'AI 批改失败：' + (e.message || e); }
     photo.busy = ''; renderPhoto();
