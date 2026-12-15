@@ -20,13 +20,13 @@ android {
         free {
             dimension "dist"
             applicationId "com.cuoti.suyuan"
-            resValue "string", "app_name", "错题溯源"
+            resValue "string", "app_name", "知源"
             buildConfigField "String", "DS_KEY", "\"\""
         }
         mine {
             dimension "dist"
             applicationId "com.cuoti.suyuan.mine"
-            resValue "string", "app_name", "错题溯源·我的"
+            resValue "string", "app_name", "知源 Pro"
             buildConfigField "String", "DS_KEY", "\"${dsKey}\""
         }
     }
