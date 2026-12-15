@@ -65,7 +65,13 @@ async function llmChat(system, user, model, maxTokens) {
   const msg = d && d.choices && d.choices[0] && d.choices[0].message;
   const c = msg ? (msg.content || msg.reasoning_content || '') : '';
   const m = c.match(/\{[\s\S]*\}/); if (!m) throw new Error('no json');
-  return JSON.parse(m[0]);
+  let t = m[0];
+  try { return JSON.parse(t); } catch (e) {
+    // 模型偶尔写成 "key": "关键点": "值" —— 去掉重复的标签再解析
+    t = t.replace(/("(?:key|pitfall|hint|summary|title|detail|answer|explain|reason|step|comment|concept|why|note|errorStep|verdict|breakpoint|reviewRef|followup|conceptName)":\s*)"[^"]*":\s*"/g, '$1"');
+    t = t.replace(/,\s*([}\]])/g, '$1');
+    return JSON.parse(t);
+  }
 }
 const $ = (sel, root) => (root || document).querySelector(sel);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -197,7 +203,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const fresh = pool.filter(q => !seen.has(q.id));
     let list = shuffle(fresh).slice(0, N);
     if (list.length < N) list = list.concat(shuffle(pool.filter(q => seen.has(q.id))).slice(0, N - list.length));
-    session = { grade, chapter, diff, list, idx: 0, state: 'answering', selected: null, fillText: '', wrong: false, diag: null, analyzed: false, reasoning: '', correct: 0 };
+    session = { grade, chapter, diff, list, idx: 0, state: 'answering', selected: null, fillText: '', wrong: false, diag: null, analyzed: false, reasoning: '', correct: 0, explainData: null, explainLoading: false, thinkOpen: false, genBusy: false };
     view = 'quiz'; nav('quiz');
   }
 
@@ -278,20 +284,40 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         <div class="q-actions"><button class="btn primary block" id="btn-next">${isLast ? '看本次结果' : '下一题'}</button></div>`;
     } else if (session.state === 'wrong') {
       const head = userAns ? `✗ 答错了 · 正确答案是 ${esc(q.answer)}` : `没关系 · 正确答案是 ${esc(q.answer)}`;
-      html += `<div class="q-feedback bad"><b>${head}</b><span class="ex">你的答案：${esc(userAns || '（没作答）')}</span><span class="ex">${esc(q.explain || '')}</span></div>
-        <div class="think">
+      html += `<div class="q-feedback bad"><b>${head}</b><span class="ex">你的答案：${esc(userAns || '（没作答）')}</span><span class="ex">${esc(q.explain || '')}</span></div>`;
+      if (session.explainData) {
+        const ex = session.explainData;
+        html += `<div class="explain-card fade">
+          <div class="ex-tag">AI 讲解</div>
+          ${ex.summary ? `<p class="ex-sum">${esc(ex.summary)}</p>` : ''}
+          ${(ex.steps || []).length ? `<ol class="ex-steps">` + ex.steps.map(st => `<li><b>${esc(st.title || '')}</b>${st.detail ? `<span>${esc(st.detail)}</span>` : ''}</li>`).join('') + `</ol>` : ''}
+          ${ex.key ? `<div class="ex-line"><b>关键：</b>${esc(ex.key)}</div>` : ''}
+          ${ex.pitfall ? `<div class="ex-line"><b>易错：</b>${esc(ex.pitfall)}</div>` : ''}
+          ${ex.hint ? `<div class="ex-line"><b>下一步：</b>${esc(ex.hint)}</div>` : ''}
+        </div>
+        <div class="q-actions" style="margin-top:12px">
+          <button class="btn ghost" id="btn-next">下一题</button>
+          <button class="btn primary" id="btn-gen-similar" ${session.genBusy ? 'disabled' : ''}>${session.genBusy ? 'AI 正在出题并复核…' : '✨ 出一道同类题'}</button>
+        </div>`;
+      } else {
+        html += `<div class="q-actions">
+          <button class="btn primary" id="btn-explain" ${session.explainLoading ? 'disabled' : ''}>${session.explainLoading ? 'AI 正在讲解…' : '📖 先听 AI 讲解'}</button>
+          <button class="btn ghost" id="btn-next">下一题</button>
+        </div>
+        <button class="link-btn" id="btn-open-think">${session.thinkOpen ? '收起思路输入' : '✍️ 我想说说我的思路，帮我找卡点 →'}</button>`;
+      }
+      if (session.thinkOpen) {
+        html += `<div class="think">
           <h3>你是怎么想的？</h3>
           <p>把你刚才的思路说出来或写下来（说不下去也没关系，这正是线索）。AI 会帮你找到真正卡住的那个前置概念。</p>
           <textarea id="reasoning" placeholder="比如：我先移项，然后想用十字相乘，但是凑不出来……">${esc(session.reasoning)}</textarea>
-          <div class="tools">
-            <button class="mic-btn" id="btn-mic">🎤 说思路</button>
-          </div>
+          <div class="tools"><button class="mic-btn" id="btn-mic">🎤 说思路</button></div>
           <div class="submit-row">
-            <button class="btn ghost" id="btn-next">直接下一题</button>
+            <button class="btn ghost" id="btn-next-think">直接下一题</button>
             <button class="btn primary" id="btn-analyze">分析我的思路</button>
           </div>
-          <button class="btn ghost block" id="btn-gen-similar" style="margin-top:8px" ${session.genBusy ? 'disabled' : ''}>${session.genBusy ? 'AI 正在出题并复核…' : '✨ 不分析了，让 AI 出一道同类题'}</button>
         </div>`;
+      }
     } else if (session.state === 'loading') {
       const head = userAns ? `✗ 答错了 · 正确答案是 ${esc(q.answer)}` : `没关系 · 正确答案是 ${esc(q.answer)}`;
       html += `<div class="q-feedback bad"><b>${head}</b><span class="ex">你的答案：${esc(userAns || '（没作答）')}</span><span class="ex">${esc(q.explain || '')}</span></div>
@@ -325,6 +351,9 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const next = $('#btn-next'); if (next) next.addEventListener('click', goNext);
     const nextC = $('#btn-next-concept'); if (nextC) nextC.addEventListener('click', nextSameConcept);
     const genBtns = main.querySelectorAll('#btn-gen-similar'); genBtns.forEach(b => b.addEventListener('click', genSimilarQuestion));
+    const exBtn = $('#btn-explain'); if (exBtn) exBtn.addEventListener('click', explainQuestion);
+    const openThink = $('#btn-open-think'); if (openThink) openThink.addEventListener('click', () => { session.thinkOpen = !session.thinkOpen; renderQuiz(); });
+    const nextThink = $('#btn-next-think'); if (nextThink) nextThink.addEventListener('click', goNext);
     const analyzeBtn = $('#btn-analyze'); if (analyzeBtn) analyzeBtn.addEventListener('click', () => {
       session.reasoning = ($('#reasoning').value || '').trim();
       if (!session.reasoning) { toast('先写一句你的想法，或直接下一题'); return; }
@@ -335,7 +364,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
 
   function goNext() {
     session.idx++; session.state = 'answering'; session.selected = null; session.fillText = ''; session.wrong = false;
-    session.diag = null; session.reasoning = ''; session.recIdx = null;
+    session.diag = null; session.reasoning = ''; session.recIdx = null; session.explainData = null; session.thinkOpen = false; session.genBusy = false;
     window.scrollTo({ top: 0 }); renderQuiz();
   }
 
@@ -464,6 +493,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
 
   const GEN_SYS = '你是初中数学出题老师。根据学生做错的原题，出一道同类型、同知识点、难度相近的新题（换数字或情境，不能照抄原题）。要求：题目数学上严格正确、答案唯一；数学符号用 Unicode（² ³ √ ≤ ≥ ≠ π ° ∠ △ ∽ × ÷），禁止 LaTeX 和反斜杠。只输出 JSON。';
   const VERIFY_Q_SYS = '你是严谨的初中数学审题老师。请独立重新推导题目，检查题干是否成立、答案是否唯一正确。只输出 JSON：{"ok":true/false,"answer":"最终正确答案（选择题填字母，填空填答案）","reason":"不对时一句话说明"}。';
+  const EXPLAIN_SYS = '你是一位耐心的初中数学老师。学生做错（或不会）了一道题，请把这道题讲清楚：分步骤讲解思路（每步做什么、为什么），点出关键点和易错点；不要只给答案；若学生给了思路，指出他的思路卡在哪。只输出合法 JSON（每个字段只写值，不要重复字段名）：{"summary":"一句话总评","steps":[{"title":"这一步做什么","detail":"为什么/怎么做"}],"key":"关键点","pitfall":"易错点","hint":"下一步建议"}。数学符号用 Unicode。';
 
   function validateGen(g, q) {
     if (!g || !g.stem || String(g.stem).trim().length < 6) return null;
@@ -481,6 +511,21 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       out.options = opts; out.answer = ans; out.answerAlt = [];
     }
     return out;
+  }
+
+  async function explainQuestion() {
+    const q = curQ(); if (!q || session.explainLoading) return;
+    session.explainLoading = true; renderQuiz();
+    try {
+      const opTxt = q.type === 'fill' ? '（填空题）' : '选项：' + (q.options || []).map((o, i) => 'ABCD'[i] + '. ' + o).join('  /  ');
+      const user = `题目：${q.stem}\n${opTxt}\n正确答案：${q.answer}\n原解析：${q.explain || ''}\n学生答案：${q.type === 'fill' ? (session.fillText || '（没作答）') : (session.selected || '（没作答）')}\n${session.reasoning ? '学生说他的思路：「' + session.reasoning + '」' : ''}\n请分步讲解这道题，并输出 JSON。`;
+      const d = await askAI(EXPLAIN_SYS, user, 1200);
+      if (!d || typeof d !== 'object') throw new Error('bad explain');
+      if (!Array.isArray(d.steps)) d.steps = [];
+      d.steps = d.steps.slice(0, 6).map(x => ({ title: String(x.title || ''), detail: String(x.detail || '') }));
+      session.explainData = { summary: String(d.summary || ''), steps: d.steps, key: String(d.key || ''), pitfall: String(d.pitfall || ''), hint: String(d.hint || '') };
+    } catch (e) { toast('讲解失败，稍后再试'); }
+    session.explainLoading = false; renderQuiz();
   }
 
   async function genSimilarQuestion() {
@@ -513,7 +558,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     qById[newQ.id] = newQ; genQStore.push(newQ);
     try { localStorage.setItem('cuoti.genq', JSON.stringify(genQStore.slice(-60))); } catch (e) {}
     session.list.splice(session.idx + 1, 0, newQ);
-    session.idx++; session.state = 'answering'; session.selected = null; session.fillText = ''; session.wrong = false; session.diag = null; session.reasoning = ''; session.recIdx = null;
+    session.idx++; session.state = 'answering'; session.selected = null; session.fillText = ''; session.wrong = false; session.diag = null; session.reasoning = ''; session.recIdx = null; session.explainData = null; session.thinkOpen = false; session.genBusy = false;
     window.scrollTo({ top: 0 }); renderQuiz(); toast('AI 出了一道同类题，做完会自动核对');
   }
 
@@ -525,7 +570,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     if (!pool.length) { toast('这个概念的题练完了'); return; }
     const nq = shuffle(pool)[0];
     session.list.splice(session.idx + 1, 0, nq);
-    session.idx++; session.state = 'answering'; session.selected = null; session.fillText = ''; session.wrong = false; session.diag = null; session.reasoning = ''; session.recIdx = null;
+    session.idx++; session.state = 'answering'; session.selected = null; session.fillText = ''; session.wrong = false; session.diag = null; session.reasoning = ''; session.recIdx = null; session.explainData = null; session.thinkOpen = false; session.genBusy = false;
     window.scrollTo({ top: 0 }); renderQuiz();
   }
 
