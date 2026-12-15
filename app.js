@@ -142,6 +142,9 @@ const VISION_API = 'https://cantogo-hk.netlify.app/api/vision';
 const DIAG_SYS = '你是「错题溯源」的数学诊断老师。学生做错了一道题，并（可选地）说了他的思路。你要判断他真正卡住的是哪一个前置概念，而不是笼统地说粗心或"这题不会"。规则：1. 只依据学生真的说过的内容判断；不要编造他没说过的话。如果他没说思路，就根据题目所依赖的概念与权重，选最可能的主考点/前置概念。2. conceptId 必须来自给出的 candidates 列表。优先选具体的前置概念，不要选笼统的"计算"。3. 不要直接给出这道题的最终答案；给一个能让他自己迈下一步的提示（hint）和一个追问（followup）。4. breakpoint 用一句话复述他思路里断掉或出错的地方（如果他没说思路，写"没有说思路，按题目依赖推断"）。5. 输出严格 JSON，字段：verdict、conceptId、conceptName、confidence、breakpoint、why、hint、reviewRef、followup。';
 let aiCfg = { dsKey: '', use: false };
 try { aiCfg = Object.assign(aiCfg, JSON.parse(localStorage.getItem('cuoti.ai') || '{}')); } catch (e) {}
+let aiPanelOpen = false;
+try { aiPanelOpen = localStorage.getItem('cuoti.showAi') === '1'; } catch (e) {}
+function aiPanelVisible() { return IS_MINE_APP || aiPanelOpen; }
 function saveAiCfg() { try { localStorage.setItem('cuoti.ai', JSON.stringify(aiCfg)); } catch (e) {} }
 // 支持 #dskey=xxx 一键绑定 DeepSeek（hash 不会发到服务器，保存后立刻从地址栏清掉）
 try {
@@ -164,7 +167,7 @@ async function dsChat(system, user, maxTokens) {
   const m = c.match(/\{[\s\S]*\}/); if (!m) throw new Error('no json');
   return JSON.parse(m[0]);
 }
-function dsEnabled() { return IS_MINE_APP && aiCfg.use && !!(aiCfg.dsKey || '').trim(); }
+function dsEnabled() { return !!(aiCfg.use && (aiCfg.dsKey || '').trim()); }
 async function askAI(system, user, maxTokens) {
   if (dsEnabled()) {
     try { return await dsChat(system, user, maxTokens); }
@@ -2064,14 +2067,14 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       });
       html += `</div>`;
     }
-    if (IS_MINE_APP) {
-    html += `<div class="section-title"><h2>AI 模型</h2><span>Pro 版 · DeepSeek V4.1 Flash</span></div>
+    if (aiPanelVisible()) {
+    html += `<div class="section-title"><h2>AI 模型</h2><span>${IS_MINE_APP ? '大众版 · 可选 DeepSeek' : '大众版 · 不填固定用智谱 glm-4-flash'}</span></div>
       <div class="card" style="padding:13px 15px 14px">
         <label class="row" style="gap:9px;align-items:flex-start">
           <input type="checkbox" id="ds-use" ${aiCfg.use && aiCfg.dsKey ? 'checked' : ''} style="margin-top:4px;width:17px;height:17px;accent-color:var(--accent)">
-          <span><b>用 DeepSeek V4.1 Flash 讲课/批改/诊断（自带 API Key，按量付费）</b><br><span class="small muted">已接入 deepseek-flash；也可以用更强的 V4 Pro。Key 只存在这台手机的浏览器里，不用就取消勾选回到免费 glm-4-flash。</span></span>
+          <span><b>可选：用自己的 DeepSeek API Key（不内置任何 Key）</b><br><span class="small muted">Key 只保存在这台设备的浏览器里。不填或关闭时，固定使用智谱 glm-4-flash 免费模型；填入你自己的 Key 后，讲课、批改、诊断会改用 DeepSeek V4.1 Flash。</span></span>
         </label>
-        <input id="ds-key" class="fill-input" type="password" autocomplete="off" placeholder="粘贴 DeepSeek API Key（sk-…）" value="${esc(aiCfg.dsKey || '')}" style="margin-top:9px;font-size:14px;padding:11px 12px">
+        <input id="ds-key" class="fill-input" type="password" autocomplete="off" placeholder="粘贴你自己的 DeepSeek API Key（sk-…，可选）" value="${esc(aiCfg.dsKey || '')}" style="margin-top:9px;font-size:14px;padding:11px 12px">
         <select id="ds-model" class="fill-input" style="margin-top:8px;font-size:14px;padding:10px 12px">
           <option value="flash" ${aiCfg.dsModel !== 'pro' ? 'selected' : ''}>DeepSeek V4.1 Flash · deepseek-flash（推荐）</option>
           <option value="pro" ${aiCfg.dsModel === 'pro' ? 'selected' : ''}>DeepSeek V4 Pro · deepseek-v4-pro（更强，价高）</option>
@@ -2097,7 +2100,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="section-title"><h2>更新</h2><span>内容自动更新，不用重装</span></div>
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">检查更新 / 强制刷新</button>
-        <div class="small muted" style="margin-top:8px">点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v39</div>
+        <div class="small muted" style="margin-top:8px">点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v40<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。</div>
       </div>
       <div style="margin:16px 0 8px"><button class="btn ghost block" id="btn-clear">清空我的记录</button></div>`;
     main.innerHTML = html;
@@ -2105,8 +2108,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const dsUse = $('#ds-use'), dsKey = $('#ds-key'), dsSave = $('#ds-save'), dsModel = $('#ds-model');
     if (dsUse) dsUse.addEventListener('change', () => {
       aiCfg.use = dsUse.checked;
-      if (aiCfg.use && !(aiCfg.dsKey || '').trim()) { toast('先在下面粘贴 DeepSeek API Key'); dsUse.checked = false; aiCfg.use = false; return; }
-      saveAiCfg(); toast(aiCfg.use ? '已开启 DeepSeek V4.1 Flash' : '已切回免费 glm-4-flash');
+      if (aiCfg.use && !(aiCfg.dsKey || '').trim()) { toast('先在下面粘贴你自己的 DeepSeek API Key'); dsUse.checked = false; aiCfg.use = false; return; }
+      saveAiCfg(); toast(aiCfg.use ? '已开启你的 DeepSeek Key' : '已切回固定智谱 glm-4-flash');
     });
     if (dsModel) dsModel.addEventListener('change', () => {
       aiCfg.dsModel = dsModel.value === 'pro' ? 'pro' : 'flash';
@@ -2115,15 +2118,33 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     if (dsSave) dsSave.addEventListener('click', () => {
       aiCfg.dsKey = (dsKey.value || '').trim();
       if (dsModel) aiCfg.dsModel = dsModel.value === 'pro' ? 'pro' : 'flash';
-      if (!aiCfg.dsKey) { aiCfg.use = false; if (dsUse) dsUse.checked = false; saveAiCfg(); toast('Key 已清空，使用免费模型'); return; }
+      if (!aiCfg.dsKey) { aiCfg.use = false; if (dsUse) dsUse.checked = false; saveAiCfg(); toast('未填 Key，固定使用智谱 glm-4-flash'); return; }
       if (!aiCfg.use) { aiCfg.use = true; if (dsUse) dsUse.checked = true; }
-      saveAiCfg(); toast('已保存，DeepSeek 已启用');
+      saveAiCfg(); toast('已保存，已启用你自己的 DeepSeek Key');
     });
     $('#btn-clear').addEventListener('click', () => {
       if (!confirm('清空所有做题记录和卡点？')) return;
       store = { records: [], mastery: {} }; saveStore(store); renderMe(); toast('已清空');
     });
-    const upBtn = $('#btnForceUpdate'); if (upBtn) upBtn.addEventListener('click', forceUpdate);
+    const upBtn = $('#btnForceUpdate');
+    if (upBtn) {
+      let clickCount = 0, clickTimer = null;
+      upBtn.addEventListener('click', () => {
+        clickCount++;
+        clearTimeout(clickTimer);
+        if (clickCount >= 8) {
+          clickCount = 0;
+          aiPanelOpen = true;
+          try { localStorage.setItem('cuoti.showAi', '1'); } catch (e) {}
+          renderMe();
+          const area = document.querySelector('#ds-key');
+          if (area) { area.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => { try { area.focus(); } catch (e) {} }, 350); }
+          toast('已打开 DeepSeek Key 设置（可选，不填用智谱）');
+          return;
+        }
+        clickTimer = setTimeout(() => { const n = clickCount; clickCount = 0; if (n < 8) forceUpdate(); }, 420);
+      });
+    }
   }
 
   /* ---------- 启动 ---------- */
