@@ -521,3 +521,28 @@ body.classroom-on{overflow:hidden}
 .classroom .lec-lines{display:flex;flex-wrap:wrap;gap:6px}
 .classroom .lec-lines p{margin:0;font-size:12px;line-height:1.5;background:#f8f2e6;border-radius:8px;padding:5px 8px}
 .classroom .lec-explore .lab-card{background:#fff;border-radius:12px;border:1px solid rgba(150,120,70,.16);padding:6px}
+/* 知识点列表排版修复：名字不竖排、时长不裁切 */
+.concept-row{flex-wrap:wrap;row-gap:4px;align-items:center}
+.concept-row .c-name{flex:1 1 auto;min-width:0;line-height:1.42;overflow-wrap:anywhere}
+.concept-row .c-ref{flex:1 0 100%;order:5;display:flex;align-items:center;gap:6px;min-width:0;padding-left:20px;white-space:nowrap;text-align:left}
+.concept-row .c-ref-txt{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:11.5px;color:var(--muted)}
+.concept-row .c-min{flex:none;font-size:11px;color:#0f6e64;background:#e8f4f0;border-radius:99px;padding:2px 7px;font-weight:600}
+/* 课件文字换行与防裁切 */
+.lec-stage,.lec-stage *{box-sizing:border-box}
+.lec-stage{overflow-x:hidden}
+.lec-cards,.lec-flow,.lec-flow-item,.lec-two,.lec-card,.lec-side,.lec-flow-text{min-width:0}
+.lec-title,.lec-lines p,.lec-card b,.lec-card span,.lec-flow-text b,.lec-flow-text span,.lec-side b,.lec-side span,.lec-problem p,.lec-q,.opt span:last-child,.lec-formula,.lec-formula-hero,.lec-cover-title,.lec-cover-lead,.lec-lead,.lec-cover-kicker,.lec-tag,.lec-page,.lec-explain,.lec-explain span{overflow-wrap:anywhere;word-break:break-word;min-width:0}
+.cr-slide-wrap>.lec-stage{overflow-x:hidden}
+/* 横屏教室里的探究器紧凑排布，避免画布被底部裁掉 */
+.classroom .lec-explore .lab-card{padding:4px}
+.classroom .lec-explore .lab-controls{padding:4px 2px 0;gap:0}
+.classroom .lec-explore .sl-row{margin:2px 0;font-size:12px}
+.classroom .lec-explore .sl-row .sl-label{min-width:66px}
+.classroom .lec-explore .lab-readout{margin-top:4px;padding:5px 8px;font-size:11.5px;line-height:1.45;max-height:46px;overflow-y:auto}
+.classroom .lec-explore .lab-seg{margin:2px 0 4px}
+.classroom .lec-explore .lab-seg button{padding:4px 8px;font-size:11px}
+.classroom .lec-stage.layout-explore .lec-title{font-size:16px;margin:3px 0 2px}
+.classroom .lec-stage.layout-explore .lec-lead{display:none}
+.lec-fit{width:100%;transform-origin:top left}
+.lec-chips{max-width:100%}
+.lec-chips span{max-width:100%;white-space:normal;overflow-wrap:anywhere;word-break:break-word}
