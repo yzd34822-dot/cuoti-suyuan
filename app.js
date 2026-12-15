@@ -1663,7 +1663,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const from = view;
     lecture = { cid, from, title: (cache && cache.title) || c.name, slides: cache ? cache.slides : [], source: cache && cache.source, idx: 0, loading: true, error: '', answers: {}, auto: true, speaking: false, askDraft: '', followups: [], askBusy: false };
     view = 'lecture'; nav('lecture');
-    tryFullLandscape();
+    tryFullLandscape().then(() => { if (lecture && view === 'lecture') renderLecture(); });
     // 1) 预置课件（静态数据，按册懒加载，秒开、不调用模型）
     await loadLectureBook(cid.split('_')[0]);
     if (!lecture || lecture.cid !== cid || view !== 'lecture') return;
@@ -1837,23 +1837,30 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       inner.style.width = '100%';
     }
   }
-  function tryFullLandscape() {
+  async function tryFullLandscape() {
+    if (window.CuotiNative && window.CuotiNative.enterClassroom) {
+      try { window.CuotiNative.enterClassroom(); } catch (e) {}
+      if (lecture) lecture.fullscreen = true;
+      setTimeout(fitClassroomRoot, 120); setTimeout(fitClassroomRoot, 500);
+      return;
+    }
     try {
       const el = document.documentElement;
-      if (!document.fullscreenElement && el.requestFullscreen) {
-        const p = el.requestFullscreen(); if (p && p.catch) p.catch(() => {});
-      }
+      if (!document.fullscreenElement && el.requestFullscreen) await el.requestFullscreen();
     } catch (e) {}
     try {
-      if (screen.orientation && screen.orientation.lock) {
-        const p = screen.orientation.lock('landscape'); if (p && p.catch) p.catch(() => {});
-      }
+      if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
     } catch (e) {}
+    if (lecture) lecture.fullscreen = !!document.fullscreenElement;
     setTimeout(fitClassroomRoot, 100); setTimeout(fitClassroomRoot, 450);
   }
   function leaveClassroomRoot() {
     const cr = document.getElementById('classroom'); if (cr) cr.remove();
     document.body.classList.remove('classroom-on');
+    if (window.CuotiNative && window.CuotiNative.exitClassroom) {
+      try { window.CuotiNative.exitClassroom(); } catch (e) {}
+      return;
+    }
     try { if (document.fullscreenElement && document.exitFullscreen) { const p = document.exitFullscreen(); if (p && p.catch) p.catch(() => {}); } } catch (e) {}
     try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
   }
@@ -1926,6 +1933,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     }
     const sideOpen = lecture.sideOpen !== false;
     const chatOpen = !!lecture.chatOpen;
+    const isFs = window.CuotiNative ? (lecture.fullscreen !== false) : !!document.fullscreenElement;
     root.innerHTML = `<div class="cr-main">
       <div class="cr-stage-area">
         <div class="cr-slide-wrap">${crSlideHtml(s)}</div>
@@ -1956,7 +1964,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="cr-bar-right">
         <button class="cr-ico ${sideOpen ? 'on' : ''}" id="cr-side-btn" title="课件目录">☰</button>
         <button class="cr-ico ${chatOpen ? 'on' : ''}" id="cr-chat-btn" title="问老师">💬</button>
-        <button class="cr-ico" id="cr-rotate" title="横屏全屏">⛶</button>
+        <button class="cr-ico" id="cr-rotate" title="${isFs ? '退出全屏' : '进入全屏'}">${isFs ? '⤡' : '⛶'}</button>
       </div>
     </div>`;
     fitClassroomRoot();
@@ -2008,7 +2016,26 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       if (!ttsOn) { stopTTS(); lecture.speaking = false; renderLecture(); }
       else lecturePlay();
     });
-    const rot = root.querySelector('#cr-rotate'); if (rot) rot.addEventListener('click', () => { tryFullLandscape(); toast('横屏全屏'); });
+    const rot = root.querySelector('#cr-rotate'); if (rot) rot.addEventListener('click', async () => {
+      if (window.CuotiNative && window.CuotiNative.setFullscreen) {
+        const on = !(lecture.fullscreen !== false);
+        lecture.fullscreen = on;
+        try { window.CuotiNative.setFullscreen(on); } catch (e) {}
+        renderLecture();
+        return;
+      }
+      try {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen();
+          try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
+        } else {
+          await document.documentElement.requestFullscreen();
+          try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch (e) {}
+        }
+      } catch (e) {}
+      lecture.fullscreen = !!document.fullscreenElement;
+      renderLecture();
+    });
   }
   function lectureBack() {
     stopTTS();
@@ -2070,7 +2097,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="section-title"><h2>更新</h2><span>内容自动更新，不用重装</span></div>
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">检查更新 / 强制刷新</button>
-        <div class="small muted" style="margin-top:8px">点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v38</div>
+        <div class="small muted" style="margin-top:8px">点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v39</div>
       </div>
       <div style="margin:16px 0 8px"><button class="btn ghost block" id="btn-clear">清空我的记录</button></div>`;
     main.innerHTML = html;
