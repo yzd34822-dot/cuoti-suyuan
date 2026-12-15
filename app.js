@@ -678,6 +678,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const setBtn = (on, label) => { btn.classList.toggle('rec', on); btn.textContent = label || (on ? '● 正在听…说完自动停' : '🎤 说'); };
     const begin = async () => {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('当前环境不支持麦克风，直接打字吧'); return; }
+      stopTTS();
       active = true; setBtn(true);
       let ws = null, ac = null, proc = null, stream = null, seq = 0, pcmBuf = [], wsReady = false;
       let voiced = false, lastVoiceAt = 0, finishing = false, finalText = '';
@@ -744,7 +745,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
             const r = d.data && d.data.result; if (!r) return;
             let txt = ''; (r.ws || []).forEach(w => (w.cw || []).forEach(c => txt += c.w));
             if (txt) { finalText += txt; ta.value = baseText + finalText; if (onUpdate) onUpdate(ta.value); }
-            if (d.data && d.data.status === 2) { btn.textContent = '✓ 完成'; }
+            if (d.data && d.data.status === 2) { btn.textContent = '✓ 完成'; setTimeout(() => { if (!active) setBtn(false); }, 1200); }
           } catch (e) {}
         };
         ws.onerror = () => { toast('语音识别连接失败，打字也行'); finish(); };
@@ -755,6 +756,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       }
     };
     btn.addEventListener('click', () => { if (active) { if (cleanupFn) cleanupFn(); } else begin(); });
+    ta.addEventListener('input', () => { if (!active) setBtn(false); });
   }
 
   async function sendFollowup() {
@@ -762,6 +764,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const ta = $('#followup');
     const ask = ((ta ? ta.value : session.followupDraft) || '').trim();
     if (!ask) { toast('先写/说一下你哪里不懂'); return; }
+    stopTTS();
     session.followupDraft = ask; session.followupLoading = true; renderQuiz();
     try {
       const prev = session.explainData ? explainSpeechText(session.explainData) : '';
@@ -780,6 +783,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
 
   async function explainQuestion() {
     const q = curQ(); if (!q || session.explainLoading) return;
+    stopTTS();
     session.explainLoading = true; renderQuiz();
     try {
       const opTxt = q.type === 'fill' ? '（填空题）' : '选项：' + (q.options || []).map((o, i) => 'ABCD'[i] + '. ' + o).join('  /  ');
