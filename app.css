@@ -435,3 +435,89 @@ main{flex:1;padding:6px 18px 96px;overflow-x:hidden}
 .lec-stage.layout-formula .lec-formula-hero{margin-top:2px}
 .lec-stage.layout-summary .lec-formula{margin-top:10px}
 .lec-cards .lec-card:last-child:nth-child(odd){grid-column:1/-1}
+/* ---- 横屏网课教室（自有配色，自有组件） ---- */
+body.classroom-on{overflow:hidden}
+.classroom{position:fixed;top:50%;left:50%;z-index:99999;width:100vw;height:100vh;transform:translate(-50%,-50%);background:radial-gradient(circle at 16% 0%,#fbf4e5,#efe3cf 70%);display:flex;flex-direction:column;overflow:hidden;font-size:14px;color:#2e2a22;text-align:left}
+.classroom.rot{transform:translate(-50%,-50%) rotate(90deg)}
+.cr-loading{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center}
+.cr-loading h2{font-size:24px;margin:0}
+.cr-loading-kicker{font-size:12px;font-weight:700;letter-spacing:.12em;color:#9c4a1a;background:#fdebd6;padding:3px 10px;border-radius:99px}
+.cr-main{flex:1;min-height:0;display:flex;gap:10px;padding:10px 12px 8px}
+.cr-stage-area{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.cr-slide-wrap{flex:1;min-height:0;display:flex;align-items:stretch;justify-content:center}
+.cr-slide-wrap>.lec-stage{width:100%;height:100%;min-height:0;max-width:none;overflow-y:auto;border-radius:16px;padding:13px 22px 15px;background:linear-gradient(180deg,#fffdf8,#fff9ef);border:1px solid rgba(196,69,46,.14);box-shadow:0 12px 30px rgba(90,60,20,.12)}
+.cr-slide-wrap>.lec-stage.is-cover{padding:0}
+.cr-progress{height:4px;border-radius:99px;background:rgba(120,90,50,.14);overflow:hidden;margin:0 4px}
+.cr-progress i{display:block;height:100%;background:linear-gradient(90deg,#c4452e,#e0a24b);transition:width .25s}
+.cr-side{width:206px;flex:none;background:rgba(255,253,247,.92);border:1px solid rgba(150,120,70,.18);border-radius:14px;padding:10px;display:flex;flex-direction:column;min-height:0;box-shadow:0 6px 18px rgba(100,70,30,.06)}
+.cr-side.closed{display:none}
+.cr-side-head{display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:#7a6a50;margin-bottom:5px}
+.cr-side-head b{font-size:13px;color:#3b3124}
+.cr-auto{display:flex;align-items:center;gap:5px;font-size:11px;color:#7a6a50;margin-bottom:7px}
+.cr-auto input{width:13px;height:13px;accent-color:var(--accent)}
+.cr-thumbs{flex:1;min-height:0;overflow-y:auto;display:grid;grid-template-columns:1fr 1fr;gap:7px;align-content:start;padding-right:2px}
+.cr-thumb{text-align:left;border:1.5px solid rgba(150,120,70,.18);background:#fff;border-radius:10px;padding:7px 7px 8px;display:flex;flex-direction:column;gap:3px;min-height:62px;cursor:pointer}
+.cr-thumb.on{border-color:var(--accent);box-shadow:0 0 0 2px rgba(196,69,46,.14);background:#fff8f1}
+.cr-thumb-top{display:flex;align-items:center;gap:4px;font-size:10px;color:#8a7a60}
+.cr-thumb-num{width:16px;height:16px;border-radius:50%;background:#f1e7d3;color:#6d5a3a;font-size:9.5px;font-weight:700;display:grid;place-items:center;flex:none}
+.cr-thumb.on .cr-thumb-num{background:var(--accent);color:#fff}
+.cr-thumb-tag{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.cr-thumb-title{font-size:11.5px;line-height:1.35;color:#2e2a22;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cr-bar{flex:none;height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;background:rgba(255,253,248,.95);border-top:1px solid rgba(150,120,70,.18);box-shadow:0 -4px 16px rgba(100,70,30,.06)}
+.cr-bar-left,.cr-bar-right{display:flex;align-items:center;gap:5px}
+.cr-bar-center{display:flex;align-items:center;gap:8px}
+.cr-ico{width:32px;height:32px;border-radius:50%;border:1px solid rgba(150,120,70,.18);background:#fff;color:#4a4030;display:grid;place-items:center;font-size:15px;cursor:pointer;padding:0;line-height:1}
+.cr-ico:disabled{opacity:.3}
+.cr-ico.on{background:#e9f5f1;border-color:rgba(15,110,100,.25);color:#0f6e64}
+.cr-play{width:38px;height:38px;border-radius:50%;border:0;background:var(--accent);color:#fff;font-size:15px;display:grid;place-items:center;box-shadow:0 4px 12px rgba(196,69,46,.28);cursor:pointer;padding:0;line-height:1}
+.cr-speed{height:28px;padding:0 9px;border-radius:99px;border:1px solid rgba(150,120,70,.18);background:#fff;color:#5a4a30;font-size:11.5px;font-weight:700;cursor:pointer}
+.cr-ta{display:flex;align-items:center;gap:6px;background:#fff;border:1px solid rgba(150,120,70,.16);border-radius:99px;padding:3px 10px 3px 4px}
+.cr-avatar{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#1a7a70,#0f5a53);color:#fff;font-family:var(--serif);font-weight:700;font-size:13px;display:grid;place-items:center}
+.cr-ta-name{font-size:11.5px;font-weight:700;color:#3b3124;white-space:nowrap}
+.cr-chat{position:absolute;right:12px;top:10px;bottom:60px;width:min(300px,72%);background:#fffdf8;border:1px solid rgba(150,120,70,.2);border-radius:14px;box-shadow:0 12px 34px rgba(60,40,10,.2);display:none;flex-direction:column;overflow:hidden;z-index:5}
+.cr-chat.open{display:flex}
+.cr-chat-head{display:flex;align-items:center;gap:8px;padding:9px 11px;border-bottom:1px solid rgba(150,120,70,.14);font-size:12px;color:#7a6a50}
+.cr-chat-head b{font-size:13px;color:#2e2a22}
+.cr-chat-head button{margin-left:auto;border:0;background:none;font-size:14px;color:#8a7a60;cursor:pointer}
+.cr-chat-list{flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:8px}
+.cr-chat-empty{font-size:12px;line-height:1.6;color:#8a7a60;background:#fbf4e6;border-radius:10px;padding:10px}
+.cr-qa{border-radius:10px;background:#f8f4ea;padding:8px 9px}
+.cr-q{font-size:12px;font-weight:700;color:#3b3124;margin-bottom:4px}
+.cr-a{font-size:11.5px;line-height:1.55;color:#4a4133}
+.cr-chat-input{display:flex;gap:5px;padding:8px;border-top:1px solid rgba(150,120,70,.14);align-items:flex-end}
+.cr-chat-input textarea{flex:1;min-height:38px;max-height:70px;border:1px solid rgba(150,120,70,.22);border-radius:10px;padding:7px 8px;font-size:12px;resize:none;background:#fff;color:#2e2a22;font-family:inherit}
+.cr-mic,.cr-send{height:34px;border-radius:9px;border:1px solid rgba(150,120,70,.2);background:#fff;font-size:12px;padding:0 9px;cursor:pointer}
+.cr-send{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+/* 课件在横屏教室里的排版 */
+.classroom .lec-stage-head{font-size:11px}
+.classroom .lec-title{font-size:21px;margin:5px 0 6px}
+.classroom .lec-cards{grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px}
+.classroom .lec-cards .lec-card{grid-column:auto !important;padding:9px 10px;border-radius:11px}
+.classroom .lec-card b{font-size:12.5px}
+.classroom .lec-card span{font-size:11.5px;line-height:1.5}
+.classroom .lec-flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px}
+.classroom .lec-flow-item{padding:8px 9px;border-radius:10px}
+.classroom .lec-num{width:20px;height:20px;font-size:11px}
+.classroom .lec-flow-text b{font-size:12.5px}
+.classroom .lec-flow-text span{font-size:11.5px;line-height:1.5}
+.classroom .lec-lead{font-size:12.5px;line-height:1.55;margin-bottom:7px}
+.classroom .lec-two{grid-template-columns:1fr 26px 1fr;gap:8px}
+.classroom .lec-side{padding:10px 11px}
+.classroom .lec-side b{font-size:12.5px}
+.classroom .lec-side span{font-size:12px;line-height:1.55}
+.classroom .lec-formula-hero{font-size:20px;padding:14px 14px;margin:4px 0 10px}
+.classroom .lec-formula{font-size:14px;padding:9px 12px;margin-top:8px}
+.classroom .lec-cover{padding:26px 30px 28px;min-height:100%;display:flex;flex-direction:column;justify-content:center}
+.classroom .lec-cover-title{font-size:32px;margin:10px 0 8px}
+.classroom .lec-cover-lead{font-size:15px;max-width:85%}
+.classroom .lec-chips span{font-size:12px}
+.classroom .lec-problem{padding:8px 11px;margin:3px 0 8px}
+.classroom .lec-problem p{font-size:13px;margin-bottom:4px}
+.classroom .lec-stage.is-cover .lec-stage-head{padding:10px 20px 0}
+.classroom .lec-q{font-size:16px;margin:4px 0 4px}
+.classroom .q-opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.classroom .opt{padding:9px 10px;font-size:13px;border-radius:11px;gap:9px}
+.classroom .lec-explain{margin-top:8px;padding:8px 10px;font-size:12px}
+.classroom .lec-lines{display:flex;flex-wrap:wrap;gap:6px}
+.classroom .lec-lines p{margin:0;font-size:12px;line-height:1.5;background:#f8f2e6;border-radius:8px;padding:5px 8px}
+.classroom .lec-explore .lab-card{background:#fff;border-radius:12px;border:1px solid rgba(150,120,70,.16);padding:6px}
