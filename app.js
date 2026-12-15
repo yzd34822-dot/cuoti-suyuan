@@ -40,23 +40,35 @@ function splitForTts(text, maxLen) {
   if (cur.trim()) segs.push(cur);
   return segs;
 }
-function speakText(text) {
+let lastSpokenText = '';
+async function speakText(text) {
   stopTTS();
   if (!ttsOn) return;
   const clean = ttsCleanText(text);
   if (!clean) return;
-  const segs = splitForTts(clean, 150);
+  lastSpokenText = text;
+  const segs = splitForTts(clean, 140);
   const token = ++ttsToken;
-  let i = 0;
-  const next = () => {
-    if (token !== ttsToken || i >= segs.length) return;
-    const url = TTS_URL + '?lang=zh&text=' + encodeURIComponent(segs[i++]);
-    const a = new Audio(url); ttsAudio = a;
-    a.onended = next;
-    a.onerror = next;
-    const pr = a.play(); if (pr && pr.catch) pr.catch(() => {});
-  };
-  next();
+  for (let i = 0; i < segs.length; i++) {
+    if (token !== ttsToken) return;
+    try {
+      const r = await fetch(TTS_URL + '?lang=zh&text=' + encodeURIComponent(segs[i]));
+      if (!r.ok) throw new Error('TTS HTTP ' + r.status);
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      await new Promise((res, rej) => {
+        const a = new Audio(url); ttsAudio = a;
+        a.onended = () => { URL.revokeObjectURL(url); res(); };
+        a.onerror = () => { URL.revokeObjectURL(url); rej(new Error('音频播放失败')); };
+        const pr = a.play();
+        if (pr && pr.catch) pr.catch(rej);
+      });
+    } catch (e) {
+      console.warn('TTS 失败', e);
+      if (i === 0) toast('朗读加载失败：' + (e.message || e));
+      return;
+    }
+  }
 }
 function explainSpeechText(d) {
   const parts = [];
@@ -70,8 +82,9 @@ function explainSpeechText(d) {
 function setTtsOn(v) {
   ttsOn = !!v;
   try { localStorage.setItem('cuoti.tts', ttsOn ? '1' : '0'); } catch (e) {}
-  if (!ttsOn) stopTTS();
   document.querySelectorAll('[data-tts-toggle]').forEach(b => { b.classList.toggle('on', ttsOn); b.textContent = ttsOn ? '🔊 朗读开' : '🔇 朗读关'; });
+  if (!ttsOn) stopTTS();
+  else if (lastSpokenText) speakText(lastSpokenText);
 }
 
 const AI_API = 'https://cantogo-hk.netlify.app/api/translate';
@@ -354,7 +367,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       if (session.explainData) {
         const ex = session.explainData;
         html += `<div class="explain-card fade">
-          <div class="spread" style="margin-bottom:4px"><span class="ex-tag">AI 讲解</span><button class="tts-toggle ${ttsOn ? 'on' : ''}" data-tts-toggle>${ttsOn ? '🔊 朗读开' : '🔇 朗读关'}</button></div>
+          <div class="spread" style="margin-bottom:4px"><span class="ex-tag">AI 讲解</span><span style="display:flex;gap:6px"><button class="tts-toggle" data-replay="0">🔁 重听</button><button class="tts-toggle ${ttsOn ? 'on' : ''}" data-tts-toggle>${ttsOn ? '🔊 朗读开' : '🔇 朗读关'}</button></span></div>
           ${ex.summary ? `<p class="ex-sum">${esc(ex.summary)}</p>` : ''}
           ${(ex.steps || []).length ? `<ol class="ex-steps">` + ex.steps.map(st => `<li><b>${esc(st.title || '')}</b>${st.detail ? `<span>${esc(st.detail)}</span>` : ''}</li>`).join('') + `</ol>` : ''}
           ${ex.key ? `<div class="ex-line"><b>关键：</b>${esc(ex.key)}</div>` : ''}
@@ -369,10 +382,10 @@ const $ = (sel, root) => (root || document).querySelector(sel);
             <button class="btn primary small" id="btn-follow" style="flex:1" ${session.followupLoading ? 'disabled' : ''}>${session.followupLoading ? 'AI 正在重新讲解…' : '让 AI 再讲一遍'}</button>
           </div>
         </div>
-        ${(session.followups || []).map(f => `<div class="explain-card fade">
+        ${(session.followups || []).map((f, i) => `<div class="explain-card fade">
           <div class="ex-tag">你的问题</div>
           <p class="ex-sum">${esc(f.q)}</p>
-          <div class="spread" style="margin-bottom:2px"><span class="ex-tag" style="background:#fdf1d8;color:#7a530b">AI 再讲</span><button class="tts-toggle ${ttsOn ? 'on' : ''}" data-tts-toggle>${ttsOn ? '🔊 朗读开' : '🔇 朗读关'}</button></div>
+          <div class="spread" style="margin-bottom:2px"><span class="ex-tag" style="background:#fdf1d8;color:#7a530b">AI 再讲</span><span style="display:flex;gap:6px"><button class="tts-toggle" data-replay="${i + 1}">🔁 重听</button><button class="tts-toggle ${ttsOn ? 'on' : ''}" data-tts-toggle>${ttsOn ? '🔊 朗读开' : '🔇 朗读关'}</button></span></div>
           ${f.data.summary ? `<p class="ex-sum">${esc(f.data.summary)}</p>` : ''}
           ${(f.data.steps || []).length ? `<ol class="ex-steps">` + f.data.steps.map(st => `<li><b>${esc(st.title || '')}</b>${st.detail ? `<span>${esc(st.detail)}</span>` : ''}</li>`).join('') + `</ol>` : ''}
           ${f.data.key ? `<div class="ex-line"><b>关键：</b>${esc(f.data.key)}</div>` : ''}
@@ -437,6 +450,11 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const genBtns = main.querySelectorAll('#btn-gen-similar'); genBtns.forEach(b => b.addEventListener('click', genSimilarQuestion));
     const exBtn = $('#btn-explain'); if (exBtn) exBtn.addEventListener('click', explainQuestion);
     main.querySelectorAll('[data-tts-toggle]').forEach(b => b.addEventListener('click', () => setTtsOn(!ttsOn)));
+    main.querySelectorAll('[data-replay]').forEach(b => b.addEventListener('click', () => {
+      const idx = parseInt(b.dataset.replay, 10);
+      if (idx === 0 && session.explainData) speakText(explainSpeechText(session.explainData));
+      else if (idx > 0 && session.followups && session.followups[idx - 1]) speakText(explainSpeechText(session.followups[idx - 1].data));
+    }));
     const follow = $('#followup');
     if (follow) follow.addEventListener('input', () => { session.followupDraft = follow.value; });
     const followBtn = $('#btn-follow'); if (followBtn) followBtn.addEventListener('click', sendFollowup);
@@ -603,28 +621,103 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     return out;
   }
 
+  const XF_CFG = { appid: 'e2010372', key: '4c9d7636b51975150bd7d575186cde9a', secret: 'ZDlkNWFhMzk5ODQ2Nzk3MzBmMDc1OTZh' };
+  async function hmacSha256B64(secret, msg) {
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const sig = await crypto.subtle.sign('HMAC', key, enc.encode(msg));
+    let bin = ''; new Uint8Array(sig).forEach(b => bin += String.fromCharCode(b));
+    return btoa(bin);
+  }
+  async function xfAuthUrl() {
+    const host = 'iat-api.xfyun.cn'; const date = new Date().toUTCString();
+    const origin = `host: ${host}\ndate: ${date}\nGET /v2/iat HTTP/1.1`;
+    const signature = await hmacSha256B64(XF_CFG.secret, origin);
+    const authOrigin = `api_key="${XF_CFG.key}", algorithm="hmac-sha256", headers="host date request-line", signature="${signature}"`;
+    const authorization = btoa(unescape(encodeURIComponent(authOrigin)));
+    return `wss://${host}/v2/iat?authorization=${encodeURIComponent(authorization)}&date=${encodeURIComponent(date)}&host=${encodeURIComponent(host)}`;
+  }
+  function floatTo16BitPCM(f32) {
+    const out = new Int16Array(f32.length);
+    for (let i = 0; i < f32.length; i++) { const s0 = Math.max(-1, Math.min(1, f32[i])); out[i] = s0 < 0 ? s0 * 0x8000 : s0 * 0x7FFF; }
+    return out;
+  }
+  function downsampleTo16k(f32, fromRate) {
+    if (fromRate === 16000) return f32;
+    const ratio = fromRate / 16000; const len = Math.floor(f32.length / ratio); const out = new Float32Array(len);
+    for (let i = 0; i < len; i++) { const idx = i * ratio; const i0 = Math.floor(idx), i1 = Math.min(i0 + 1, f32.length - 1); out[i] = f32[i0] * (1 - (idx - i0)) + f32[i1] * (idx - i0); }
+    return out;
+  }
+  function base64Pcm(pcm16) {
+    let bin = ''; const bytes = new Uint8Array(pcm16.buffer);
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
   function startVoice(btn, ta, onUpdate) {
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { btn.addEventListener('click', () => toast('这个浏览器不支持语音输入，直接打字吧')); return; }
-    let rec = null, on = false;
-    btn.addEventListener('click', () => {
-      if (on && rec) { try { rec.stop(); } catch (e) {} return; }
+    let active = false, cleanupFn = null;
+    const setBtn = (on) => { btn.classList.toggle('rec', on); btn.textContent = on ? '● 正在听…点我停' : '🎤 说'; };
+    const begin = async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('当前环境不支持麦克风，直接打字吧'); return; }
+      active = true; setBtn(true);
+      let ws = null, ac = null, proc = null, stream = null, seq = 0, buf = [], bufLen = 0, finalText = '';
+      const baseText = ta.value || '';
+      const cleanup = () => {
+        if (!active) return;
+        active = false; cleanupFn = null; setBtn(false);
+        try { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ data: { status: 2, format: 'audio/L16;rate=16000', encoding: 'raw', audio: '' } })); } catch (e) {}
+        try { if (ws) { ws.onclose = null; ws.close(); } } catch (e) {}
+        try { if (proc) proc.disconnect(); } catch (e) {}
+        try { if (ac) ac.close(); } catch (e) {}
+        try { if (stream) stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+        if (onUpdate) onUpdate(ta.value);
+      };
+      cleanupFn = cleanup;
       try {
-        rec = new SR(); rec.lang = 'zh-CN'; rec.continuous = true; rec.interimResults = true;
-        let base = ta.value;
-        rec.onstart = () => { on = true; btn.classList.add('rec'); btn.textContent = '● 正在听…'; };
-        rec.onresult = e => {
-          let interim = '';
-          for (let i = e.resultIndex; i < e.results.length; i++) {
-            if (e.results[i].isFinal) base += e.results[i][0].transcript; else interim += e.results[i][0].transcript;
-          }
-          ta.value = base + interim; if (onUpdate) onUpdate(ta.value);
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (!active) { stream.getTracks().forEach(t => t.stop()); return; }
+        const url = await xfAuthUrl();
+        ws = new WebSocket(url); ws.binaryType = 'arraybuffer';
+        ws.onopen = () => {
+          try {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            ac = new AC();
+            const src = ac.createMediaStreamSource(stream);
+            proc = ac.createScriptProcessor(2048, 1, 1);
+            proc.onaudioprocess = e => {
+              if (!ws || ws.readyState !== 1) return;
+              const input = downsampleTo16k(e.inputBuffer.getChannelData(0), ac.sampleRate);
+              const pcm = floatTo16BitPCM(input);
+              for (let i = 0; i < pcm.length; i++) buf.push(pcm[i]);
+              bufLen += pcm.length;
+              while (bufLen >= 1280) {
+                const slice = new Int16Array(buf.slice(0, 1280)); buf = buf.slice(1280); bufLen -= 1280;
+                const frame = {};
+                if (seq === 0) { frame.common = { app_id: XF_CFG.appid }; frame.business = { language: 'zh_cn', domain: 'iat', accent: 'mandarin', vad_eos: 1000, ptt: 1 }; }
+                frame.data = { status: seq === 0 ? 0 : 1, format: 'audio/L16;rate=16000', encoding: 'raw', audio: base64Pcm(slice) };
+                ws.send(JSON.stringify(frame)); seq++;
+              }
+            };
+            src.connect(proc); proc.connect(ac.destination);
+          } catch (e) { toast('音频启动失败'); cleanup(); }
         };
-        rec.onend = () => { on = false; btn.classList.remove('rec'); btn.textContent = '🎤 说'; };
-        rec.onerror = () => { toast('语音识别失败，打字也行'); };
-        rec.start();
-      } catch (e) { toast('语音输入启动失败，打字也行'); }
-    });
+        ws.onmessage = ev => {
+          try {
+            const d = JSON.parse(ev.data);
+            if (d.code !== 0) { toast('识别出错：' + (d.message || d.code)); cleanup(); return; }
+            const r = d.data && d.data.result; if (!r) return;
+            let txt = ''; (r.ws || []).forEach(w => (w.cw || []).forEach(c => txt += c.w));
+            if (txt) { finalText += txt; ta.value = baseText + finalText; if (onUpdate) onUpdate(ta.value); }
+          } catch (e) {}
+        };
+        ws.onerror = () => { toast('语音识别连接失败，打字也行'); cleanup(); };
+        ws.onclose = () => { if (active) cleanup(); };
+      } catch (e) {
+        toast(e && e.name === 'NotAllowedError' ? '没有麦克风权限，请在系统设置里允许' : '麦克风启动失败，打字也行');
+        cleanup();
+      }
+    };
+    btn.addEventListener('click', () => { if (active) { if (cleanupFn) cleanupFn(); } else begin(); });
   }
 
   async function sendFollowup() {
@@ -725,29 +818,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   /* ---------- 语音 ---------- */
   function bindMic() {
     const btn = $('#btn-mic'); if (!btn) return;
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { btn.style.opacity = .5; btn.textContent = '🎤 浏览器不支持语音，请打字'; btn.addEventListener('click', () => toast('当前浏览器不支持语音输入，直接打字吧')); return; }
-    let rec = null, on = false;
-    btn.addEventListener('click', () => {
-      const ta = $('#reasoning'); if (!ta) return;
-      if (on && rec) { rec.stop(); return; }
-      try {
-        rec = new SR(); rec.lang = 'zh-CN'; rec.continuous = true; rec.interimResults = true;
-        let finalText = ta.value;
-        rec.onstart = () => { on = true; btn.classList.add('rec'); btn.textContent = '● 正在听…点我停'; };
-        rec.onresult = e => {
-          let interim = '';
-          for (let i = e.resultIndex; i < e.results.length; i++) {
-            if (e.results[i].isFinal) finalText += e.results[i][0].transcript;
-            else interim += e.results[i][0].transcript;
-          }
-          ta.value = finalText + interim;
-        };
-        rec.onend = () => { on = false; btn.classList.remove('rec'); btn.textContent = '🎤 说思路'; };
-        rec.onerror = () => { toast('语音识别失败，打字也行'); };
-        rec.start();
-      } catch (e) { toast('语音输入启动失败，打字也行'); }
-    });
+    const ta = $('#reasoning'); if (!ta) return;
+    startVoice(btn, ta, null);
   }
 
   /* ---------- 概念图（列表 + 思维导图） ---------- */
