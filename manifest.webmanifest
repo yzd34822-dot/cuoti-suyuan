@@ -1,0 +1,10 @@
+{
+  "name": "错题溯源",
+  "short_name": "错题溯源",
+  "description": "做错的题，找到真正没懂的那一步",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f6f1e7",
+  "theme_color": "#f6f1e7",
+  "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml"}]
+}
