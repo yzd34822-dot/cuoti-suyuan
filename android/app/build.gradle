@@ -1,0 +1,45 @@
+plugins {
+    id 'com.android.application'
+}
+
+def dsKey = System.getenv("CUOTI_DS_KEY") ?: ""
+
+android {
+    namespace 'com.cuoti.suyuan'
+    compileSdk 35
+
+    defaultConfig {
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName "1.0"
+    }
+
+    flavorDimensions "dist"
+    productFlavors {
+        free {
+            dimension "dist"
+            applicationId "com.cuoti.suyuan"
+            resValue "string", "app_name", "错题溯源"
+            buildConfigField "String", "DS_KEY", "\"\""
+        }
+        mine {
+            dimension "dist"
+            applicationId "com.cuoti.suyuan.mine"
+            resValue "string", "app_name", "错题溯源·我的"
+            buildConfigField "String", "DS_KEY", "\"${dsKey}\""
+        }
+    }
+
+    buildFeatures { buildConfig true }
+
+    buildTypes {
+        debug { minifyEnabled false }
+        release { minifyEnabled false }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
