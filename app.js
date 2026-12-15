@@ -1029,7 +1029,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
           <span class="c-dot ${cls}"></span>
           <span class="c-name">${esc(c.name)}</span>
           <span class="lab-tag ${bd === '3D' ? 'three' : 'two'}">${bd}</span>
-          <span class="c-ref">${esc(c.ref || '')}${(window.CUOTI_LECTURE_META || {})[c.id] ? ' · 🎬' + (window.CUOTI_LECTURE_META || {})[c.id].minutes + '分' : ''}</span>
+          <span class="c-ref"><span class="c-ref-txt">${esc(c.ref || '')}</span>${(window.CUOTI_LECTURE_META || {})[c.id] ? `<span class="c-min">🎬 ${(window.CUOTI_LECTURE_META || {})[c.id].minutes} 分钟</span>` : ''}</span>
         </button>`;
       });
       html += `</div>`;
@@ -1056,7 +1056,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         html += `<button class="concept-row ${cls === 'stuck' ? 'stuck' : ''}" data-cid="${c.id}">
           <span class="c-dot ${cls}"></span>
           <span class="c-name">${esc(c.name)}</span>
-          <span class="c-ref">${esc(c.ref || '')}${(window.CUOTI_LECTURE_META || {})[c.id] ? ' · 🎬约' + (window.CUOTI_LECTURE_META || {})[c.id].minutes + '分' : ''}</span>
+          <span class="c-ref"><span class="c-ref-txt">${esc(c.ref || '')}</span>${(window.CUOTI_LECTURE_META || {})[c.id] ? `<span class="c-min">🎬 ${(window.CUOTI_LECTURE_META || {})[c.id].minutes} 分钟</span>` : ''}</span>
         </button>`;
       });
       html += `</div>`;
@@ -1820,6 +1820,23 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       root.style.width = w + 'px'; root.style.height = h + 'px';
     }
   }
+  function fitClassroomSlide() {
+    const st = document.getElementById('cr-slide');
+    if (!st) return;
+    const inner = st.querySelector('.lec-fit');
+    if (!inner) return;
+    inner.style.zoom = 1; inner.style.width = '100%';
+    const cs = getComputedStyle(st);
+    const padV = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const availH = st.clientHeight - padV;
+    if (availH <= 0) return;
+    const rectH = inner.getBoundingClientRect().height;
+    if (rectH > availH + 2) {
+      const scale = Math.max(0.66, Math.min(1, (availH / rectH) * 0.985));
+      inner.style.zoom = scale;
+      inner.style.width = '100%';
+    }
+  }
   function tryFullLandscape() {
     try {
       const el = document.documentElement;
@@ -1844,7 +1861,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const idx = Math.min(Math.max(0, lecture.idx || 0), lecture.slides.length - 1);
     if (s.kind === 'quiz') {
       const ans = lecture.answers[idx];
-      return `<div class="lec-stage is-quiz" id="cr-slide">
+      return `<div class="lec-stage is-quiz" id="cr-slide"><div class="lec-fit">
         <div class="lec-stage-head"><span class="lec-tag">${esc(s.tag || '随堂练')}</span><span class="lec-page">${idx + 1} / ${lecture.slides.length}</span></div>
         ${s.title ? `<h2 class="lec-title">${esc(s.title)}</h2>` : ''}
         <div class="lec-q">${esc(s.question)}</div>
@@ -1854,14 +1871,14 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         return `<button class="${cls}" data-quiz-opt="${k}" ${ans ? 'disabled' : ''}><span class="k">${k}</span><span>${esc(o)}</span></button>`;
       }).join('') + `</div>
         ${ans ? `<div class="lec-explain ${ans.ok ? 'ok' : 'bad'}"><b>${ans.ok ? '✓ 答对了' : '✗ 正确答案是 ' + esc(s.answer)}</b>${s.explain ? `<span>${esc(s.explain)}</span>` : ''}</div>` : ''}
-      </div>`;
+      </div></div>`;
     }
     const isCover = s.layout === 'cover';
-    return `<div class="lec-stage layout-${esc(s.layout || 'default')} ${isCover ? 'is-cover' : ''}" id="cr-slide">
+    return `<div class="lec-stage layout-${esc(s.layout || 'default')} ${isCover ? 'is-cover' : ''}" id="cr-slide"><div class="lec-fit">
       <div class="lec-stage-head"><span class="lec-tag">${esc(s.tag || '讲解')}</span><span class="lec-page">${idx + 1} / ${lecture.slides.length}</span></div>
       ${isCover ? '' : `<h2 class="lec-title">${esc(s.title || '')}</h2>`}
       ${lecSlideBody(s)}
-    </div>`;
+    </div></div>`;
   }
   function crChatHtml() {
     const fs = lecture.followups || [];
@@ -1943,11 +1960,15 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       </div>
     </div>`;
     fitClassroomRoot();
+    fitClassroomSlide();
+    requestAnimationFrame(() => fitClassroomSlide());
     if (s && s.kind === 'slide' && s.layout === 'explore') {
       const host = root.querySelector('#lec-lab');
       if (host && window.CUOTI_LABS) {
         try { window.CUOTI_LABS.mount(c, host); } catch (e) { host.innerHTML = '<div class="lab-readout">互动模型加载失败，稍后再试</div>'; }
       }
+      requestAnimationFrame(() => fitClassroomSlide());
+      setTimeout(() => fitClassroomSlide(), 80);
     }
     root.querySelector('#cr-exit').addEventListener('click', () => lectureBack());
     const prev = root.querySelector('#lec-prev'); if (prev) prev.addEventListener('click', () => lectureGo((lecture.idx || 0) - 1));
@@ -2049,7 +2070,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="section-title"><h2>更新</h2><span>内容自动更新，不用重装</span></div>
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">检查更新 / 强制刷新</button>
-        <div class="small muted" style="margin-top:8px">点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v37</div>
+        <div class="small muted" style="margin-top:8px">点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v38</div>
       </div>
       <div style="margin:16px 0 8px"><button class="btn ghost block" id="btn-clear">清空我的记录</button></div>`;
     main.innerHTML = html;
@@ -2082,8 +2103,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   document.querySelectorAll('[data-nav]').forEach(b => b.addEventListener('click', () => nav(b.dataset.nav)));
   $('#btn-home').addEventListener('click', () => nav('home'));
   window.addEventListener('hashchange', () => {});
-  window.addEventListener('resize', () => { if (view === 'lecture') setTimeout(fitClassroomRoot, 60); });
-  window.addEventListener('orientationchange', () => { if (view === 'lecture') setTimeout(fitClassroomRoot, 250); });
+  window.addEventListener('resize', () => { if (view === 'lecture') setTimeout(() => { fitClassroomRoot(); fitClassroomSlide(); }, 60); });
+  window.addEventListener('orientationchange', () => { if (view === 'lecture') setTimeout(() => { fitClassroomRoot(); fitClassroomSlide(); }, 250); });
   nav('home');
 
   // 清掉 Netlify 免费版注入的徽标 iframe（会挡住底部导航）
