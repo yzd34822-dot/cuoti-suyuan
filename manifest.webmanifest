@@ -1,10 +1,10 @@
 {
-  "name": "错题溯源",
-  "short_name": "错题溯源",
-  "description": "做错的题，找到真正没懂的那一步",
+  "name": "知源 · 初中数学错题溯源",
+  "short_name": "知源",
+  "description": "知其源，解其题：初中数学错题溯源与AI讲解",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#f6f1e7",
   "theme_color": "#f6f1e7",
-  "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml"}]
+  "icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png"}, {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"}, {"src": "icon.svg", "sizes": "any", "type": "image/svg+xml"}]
 }
