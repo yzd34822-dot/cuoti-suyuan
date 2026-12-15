@@ -331,3 +331,18 @@ main{flex:1;padding:6px 18px 96px;overflow-x:hidden}
 .ask-more{margin-top:12px;padding:13px 14px 12px}
 .ask-more b{font-size:15px}
 .ask-more .fill-textarea{margin-top:8px}
+/* ---- 讲解课件（按页） ---- */
+.lesson-deck .slide-card{margin-top:8px;background:#fffaf1;border:1px solid rgba(196,69,46,.2);border-radius:14px;padding:14px 15px 13px;min-height:150px}
+.slide-head{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#8a6a3a}
+.slide-tag{background:#fdebd6;color:#9c4a1a;font-weight:700;padding:2px 9px;border-radius:99px}
+.slide-num{font-variant-numeric:tabular-nums}
+.slide-title{font-family:var(--serif);font-size:19px;margin:10px 0 6px;line-height:1.35;color:#1e2330}
+.slide-lines p{margin:0 0 7px;font-size:14.5px;line-height:1.68;color:#3b342a}
+.slide-lines p:last-child{margin-bottom:0}
+.slide-formula{margin:9px 0 2px;padding:9px 12px;border-radius:10px;background:#fff;border:1px dashed rgba(196,69,46,.35);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px;text-align:center;color:#9c2f1c;font-weight:600;overflow-x:auto;white-space:nowrap}
+.slide-nav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}
+.slide-nav .btn{padding:8px 13px;flex:none}
+.slide-nav .btn:disabled{opacity:.35}
+.slide-dots{display:flex;gap:5px;flex:1;justify-content:center;flex-wrap:wrap}
+.slide-dots i{display:block;width:7px;height:7px;border-radius:50%;background:rgba(120,100,70,.22)}
+.slide-dots i.on{width:18px;border-radius:99px;background:var(--accent)}
