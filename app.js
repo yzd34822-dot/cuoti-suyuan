@@ -932,21 +932,22 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     return out;
   }
 
-  const XF_CFG = { appid: 'e2010372', key: '4c9d7636b51975150bd7d575186cde9a', secret: 'ZDlkNWFhMzk5ODQ2Nzk3MzBmMDc1OTZh' };
-  async function hmacSha256B64(secret, msg) {
-    const enc = new TextEncoder();
-    const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-    const sig = await crypto.subtle.sign('HMAC', key, enc.encode(msg));
-    let bin = ''; new Uint8Array(sig).forEach(b => bin += String.fromCharCode(b));
-    return btoa(bin);
-  }
-  async function xfAuthUrl() {
-    const host = 'iat-api.xfyun.cn'; const date = new Date().toUTCString();
-    const origin = `host: ${host}\ndate: ${date}\nGET /v2/iat HTTP/1.1`;
-    const signature = await hmacSha256B64(XF_CFG.secret, origin);
-    const authOrigin = `api_key="${XF_CFG.key}", algorithm="hmac-sha256", headers="host date request-line", signature="${signature}"`;
-    const authorization = btoa(unescape(encodeURIComponent(authOrigin)));
-    return `wss://${host}/v2/iat?authorization=${encodeURIComponent(authorization)}&date=${encodeURIComponent(date)}&host=${encodeURIComponent(host)}`;
+  // 讯飞鉴权由知源自己的云函数签发，讯飞 APIKey/APISecret 不进入前端。
+  const XF_AUTH_ENDPOINT = 'https://1559538792-4xs0fxbagm.ap-shanghai.tencentscf.com/';
+  async function xfAuth() {
+    const ctl = new AbortController();
+    const tm = setTimeout(() => ctl.abort(), 12000);
+    try {
+      const r = await fetch(XF_AUTH_ENDPOINT, { method: 'GET', cache: 'no-store', signal: ctl.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const d = await r.json();
+      if (!d || !d.appid || !d.url) throw new Error('bad auth');
+      return d;
+    } catch (e) {
+      throw new Error('VOICE_AUTH');
+    } finally {
+      clearTimeout(tm);
+    }
   }
   function floatTo16BitPCM(f32) {
     const out = new Int16Array(f32.length);
@@ -973,13 +974,13 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('当前环境不支持麦克风，直接打字吧'); return; }
       stopTTS();
       active = true; setBtn(true);
-      let ws = null, ac = null, proc = null, stream = null, seq = 0, pcmBuf = [], wsReady = false;
+      let ws = null, auth = null, ac = null, proc = null, stream = null, seq = 0, pcmBuf = [], wsReady = false;
       let voiced = false, lastVoiceAt = 0, finishing = false, finalText = '';
       const baseText = ta.value || '';
       const sendPcm = (pcm16) => {
         if (!ws || ws.readyState !== 1) return;
         const frame = {};
-        if (seq === 0) { frame.common = { app_id: XF_CFG.appid }; frame.business = { language: 'zh_cn', domain: 'iat', accent: 'mandarin', vad_eos: 1000, ptt: 1 }; }
+        if (seq === 0) { frame.common = { app_id: auth.appid }; frame.business = { language: 'zh_cn', domain: 'iat', accent: 'mandarin', vad_eos: 1000, ptt: 1 }; }
         frame.data = { status: seq === 0 ? 0 : 1, format: 'audio/L16;rate=16000', encoding: 'raw', audio: base64Pcm(pcm16) };
         try { ws.send(JSON.stringify(frame)); seq++; } catch (e) {}
       };
@@ -1000,7 +1001,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
 
       try {
         // 麦克风和鉴权并行，少等一截
-        const [streamRes, url] = await Promise.all([navigator.mediaDevices.getUserMedia({ audio: true }), xfAuthUrl()]);
+        const [streamRes] = await Promise.all([navigator.mediaDevices.getUserMedia({ audio: true }), xfAuth().then(a => { auth = a; })]);
         stream = streamRes;
         if (!active) return;
         const AC = window.AudioContext || window.webkitAudioContext;
@@ -1025,7 +1026,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         };
         src.connect(proc); proc.connect(ac.destination);
 
-        ws = new WebSocket(url); ws.binaryType = 'arraybuffer';
+        ws = new WebSocket(auth.url); ws.binaryType = 'arraybuffer';
         ws.onopen = () => {
           wsReady = true;
           // 先把连接期间说的话补发过去
@@ -1044,7 +1045,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         ws.onerror = () => { toast('语音识别连接失败，打字也行'); finish(); };
         ws.onclose = () => { if (active) finish(); };
       } catch (e) {
-        toast(e && e.name === 'NotAllowedError' ? '没有麦克风权限，请在系统设置里允许' : '麦克风启动失败，打字也行');
+        toast(e && e.name === 'NotAllowedError' ? '没有麦克风权限，请在系统设置里允许' : (e && e.message === 'VOICE_AUTH' ? '语音识别鉴权失败，请稍后再试，打字也行' : '麦克风启动失败，打字也行'));
         cleanup();
       }
     };
@@ -2502,8 +2503,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">${IS_LOCAL_APP ? '重新加载页面' : '检查更新 / 强制刷新'}</button>
         <div class="small muted" style="margin-top:8px">${IS_LOCAL_APP
-          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v47<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
-          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v47<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
+          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v48<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
+          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v48<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
       </div>
       <div style="margin:16px 0 8px"><button class="btn ghost block" id="btn-clear">清空我的记录</button></div>`;
     main.innerHTML = html;
