@@ -22,13 +22,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
-      - name: Build both flavors (debug-signed)
+      - name: Decode signing keystore
+        env:
+          CUOTI_KEYSTORE_BASE64: ${{ secrets.CUOTI_KEYSTORE_BASE64 }}
+        run: |
+          echo "$CUOTI_KEYSTORE_BASE64" | base64 -d > android/cuoti-release.p12
+      - name: Build both flavors (stable release signing)
         env:
           CUOTI_DS_KEY: ${{ secrets.CUOTI_DS_KEY }}
+          CUOTI_KEYSTORE_PATH: cuoti-release.p12
+          CUOTI_KEYSTORE_PASSWORD: ${{ secrets.CUOTI_KEYSTORE_PASSWORD }}
+          CUOTI_KEY_ALIAS: cuoti
+          CUOTI_KEY_PASSWORD: ${{ secrets.CUOTI_KEY_PASSWORD }}
         run: |
           cd android
           echo "sdk.dir=$ANDROID_HOME" > local.properties
-          gradle assembleFreeDebug assembleMineDebug --no-daemon
+          gradle assembleFreeRelease assembleMineRelease --no-daemon
           find app/build/outputs -name "*.apk" -exec ls -lh {} \;
       - name: Upload APKs
         uses: actions/upload-artifact@v4
