@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_WEB_MEDIA = 1002;
     private PermissionRequest pendingWebPermission;
+    private int fileAccessGeneration = 0;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -48,9 +49,11 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
-        s.setAllowFileAccess(true);
-        s.setAllowContentAccess(true);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setAllowFileAccessFromFileURLs(false);
+        s.setAllowUniversalAccessFromFileURLs(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);
@@ -93,6 +96,9 @@ public class MainActivity extends Activity {
                                              FileChooserParams params) {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
                 fileCallback = callback;
+                // 文件选择期间临时允许 content://，选完后延时收回，避免长期暴露 ContentProvider。
+                fileAccessGeneration++;
+                view.getSettings().setAllowContentAccess(true);
                 try {
                     Intent intent = params.createIntent();
                     intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false);
@@ -100,6 +106,7 @@ public class MainActivity extends Activity {
                     return true;
                 } catch (Exception e) {
                     fileCallback = null;
+                    view.getSettings().setAllowContentAccess(false);
                     return false;
                 }
             }
@@ -268,6 +275,14 @@ public class MainActivity extends Activity {
                 }
                 fileCallback.onReceiveValue(result);
                 fileCallback = null;
+                final int generation = fileAccessGeneration;
+                webView.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (webView != null && generation == fileAccessGeneration) {
+                            webView.getSettings().setAllowContentAccess(false);
+                        }
+                    }
+                }, 30_000);
             }
             return;
         }

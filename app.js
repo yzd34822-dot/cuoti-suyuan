@@ -36,7 +36,7 @@
   const CONSENT_KEY = 'cuoti.consent';
   const AI_CONSENT_KEY = 'cuoti.aiConsent';
   const CONSENT_VERSION = '2026-12-16-v2';
-const TTS_URL = 'https://cantogo-hk.netlify.app/api/tts';
+const TTS_URL = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/tts';
 let ttsOn = true;
 try { if (localStorage.getItem('cuoti.tts') === '0') ttsOn = false; } catch (e) {}
 let ttsQueue = [], ttsToken = 0, ttsAudio = null, ttsCancel = null, ttsRate = 1;
@@ -155,9 +155,8 @@ function setTtsOn(v) {
   else if (lastSpokenText) speakText(lastSpokenText);
 }
 
-const AI_API = 'https://cantogo-hk.netlify.app/api/translate';
-const VISION_API = 'https://cantogo-hk.netlify.app/api/vision';
-const DIAG_SYS = '你是「错题溯源」的数学诊断老师。学生做错了一道题，并（可选地）说了他的思路。你要判断他真正卡住的是哪一个前置概念，而不是笼统地说粗心或"这题不会"。规则：1. 只依据学生真的说过的内容判断；不要编造他没说过的话。如果他没说思路，就根据题目所依赖的概念与权重，选最可能的主考点/前置概念。2. conceptId 必须来自给出的 candidates 列表。优先选具体的前置概念，不要选笼统的"计算"。3. 不要直接给出这道题的最终答案；给一个能让他自己迈下一步的提示（hint）和一个追问（followup）。4. breakpoint 用一句话复述他思路里断掉或出错的地方（如果他没说思路，写"没有说思路，按题目依赖推断"）。5. 输出严格 JSON，字段：verdict、conceptId、conceptName、confidence、breakpoint、why、hint、reviewRef、followup。';
+const AI_API = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/translate';
+const DIAG_SYS = '你是「错题溯源」的数学诊断老师。学生做错了一道题，并（可选地）说了他的思路。你要判断他真正卡住的是哪一个前置概念，而不是笼统地说粗心或"这题不会"。规则：1. 只依据学生真的说过的内容判断；不要编造他没说过的话。如果他没说思路，就根据题目所依赖的概念与权重，选最可能的主考点/前置概念。2. conceptId 必须来自给出的 candidates 列表。优先选具体的前置概念，不要选笼统的"计算"。3. 不要直接给出这道题的最终答案；给一个能让他自己迈下一步的提示（hint）和一个只用于自查的追问（followup）。followup 不要对数学概念下结论、不要编造例子，只问“这一步为什么这样做/这个知识点怎么用”之类的问题。4. breakpoint 用一句话复述他思路里断掉或出错的地方（如果他没说思路，写"没有说思路，按题目依赖推断"）。5. 输出严格 JSON，字段：verdict、conceptId、conceptName、confidence、breakpoint、why、hint、reviewRef、followup。';
 let aiCfg = { dsKey: '', use: false };
 try { aiCfg = Object.assign(aiCfg, JSON.parse(localStorage.getItem('cuoti.ai') || '{}')); } catch (e) {}
 let aiPanelOpen = false;
@@ -307,6 +306,11 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     mask.addEventListener('click', e => { if (e.target === mask) close(); });
     const onKey = e => { if (e.key === 'Escape') { close(); document.removeEventListener('keydown', onKey); } };
     document.addEventListener('keydown', onKey);
+  }
+  function clearLocalAppData() {
+    try {
+      Object.keys(localStorage).filter(k => k.indexOf('cuoti.') === 0).forEach(k => localStorage.removeItem(k));
+    } catch (e) {}
   }
   function showConsent() {
     if (document.getElementById('consent-mask')) return;
@@ -832,6 +836,9 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       const userMsg = `题目：${q.stem}\n选项：${optsText}\n正确答案：${q.answer}\n解析：${q.explain || ''}\n学生答的：${stuAns || '（没答 / 不会）'}\n学生说他的思路：「${(session.reasoning || '').trim() || '（没有说思路）'}」\n\n候选概念（id | 名称 | 教材位置 | 权重 | 说明）：\n${ctext}\n\n请判断真正的卡点并输出 JSON。`;
       const d = await askAI(DIAG_SYS, userMsg, 1500);
       if (!d || !d.conceptId || !byId[d.conceptId]) throw new Error('bad diag');
+      d.conceptName = byId[d.conceptId].name;
+      // 追问统一改成安全的自查问题，避免模型对数学概念编造错误结论
+      d.followup = '能用自己的话解释「' + d.conceptName + '」吗？再回看这道题卡在哪一步。';
       diag = d;
     } catch (e) {
       diag = localDiagnose(q, session.reasoning);
@@ -1687,9 +1694,9 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   }
 
   /* ---------- 拍大题 · AI 批改 ---------- */
-  const GRADE_SYS = '你是一名耐心、严谨的初中数学老师，正在批改学生的作答。输入分【题目】【学生作答】【补充说明】三部分。批改流程：1. 先在草稿里独立把这道题完整解一遍，得到标准过程和最终答案；再拿【学生作答】逐步对照。2. 只批改【学生作答】里真实写出的步骤。绝对不要凭空添加学生没写的步骤；印刷答案、例题、你自己推导的步骤都不算学生写的；steps 里每一步必须能在【学生作答】原文中找到。3. 判断每一步本身对不对；如果某一步数学上正确，只是学生还没写完后面的步骤，这一步 ok 必须为 true，不要把它说成错。是否做完由 verdict 体现。4. 检查学生是否达到题目要求的最终形式：例如“分解因式”必须化成几个整式相乘、每个因式分解到底（不能再提取公因式或套公式）；只做到一半（如 (x-y)(x+y)+(x-y)）只能判 partly，并在 hint 指出下一步。“解方程”要求求出未知数的值。“计算结果”才需要展开。5. 【补充说明】只是学生的提问或提示，不算作答；如果学生提了问题（例如“然后怎么写”），在 hint 里回答。6. verdict 只能是：correct（正确且完整，最终形式也对）、partly（有对的部分但没做完或有错）、wrong（有明确错误）、needwork（学生没写任何作答，或只写了问题/求助）、notmath（不是数学题或看不清）。7. 若【学生作答】为空或只是提问：verdict=needwork，steps=[]，不要猜学生写了什么。8. steps 最多 8 条：{step:"学生写的这一步（照原文）", ok:true/false, comment:"为什么对/错"}。errorStep 第一处错（没有填空字符串）；why 为什么错、反映哪个概念没懂；concept 知识点；hint 下一步提示或回答学生提问；summary 一句话总评。只输出 JSON：{"verdict":"","summary":"","steps":[{"step":"","ok":true,"comment":""}],"errorStep":"","why":"","concept":"","hint":""}';
-  const VERIFY_SYS = '你是独立复核的数学老师。给你题目、学生作答和第一次批改。请自己独立把题完整做一遍，然后只检查：A. 第一次批改有没有把学生没写的内容当成学生写的（编造）；B. 学生每一步的对错判断对不对（学生写对了却被判错也算误判；学生只是没往下写，不等于写的一步错）；C. 学生是否达到题目要求的最终形式（例如分解因式要化成乘积且分解到底，停在中途应 partly），verdict 是否合适。如果第一次批改基本正确，就 agree=true，verdict 写第一次批改的 verdict（必须相同）；只有发现明确错误才 agree=false，verdict 写你认为正确的值，reason 一句话说明。只输出 JSON：{"agree":true,"verdict":"correct|partly|wrong|needwork|notmath","reason":""}';
-  const ARB_SYS = '你是数学教研组长。两位老师对同一份学生作答的批改有分歧。请你自己独立把这道题完整做一遍，再给出最终批改。只批改【学生作答】里真实写出的步骤，不能把例题/印刷答案/你推导的步骤当成学生写的；不要因为学生没写完就把正确的一步判错；注意题目要求的最终形式。只输出 JSON：{"verdict":"correct|partly|wrong|needwork|notmath","summary":"","steps":[{"step":"","ok":true,"comment":""}],"errorStep":"","why":"","concept":"","hint":""}';
+  const GRADE_SYS = '你是一名耐心、严谨的初中数学老师，正在批改学生的作答。输入分【题目】【学生作答】【补充说明】三部分。批改流程：1. 先在草稿里独立把这道题完整解一遍，得到标准过程和最终答案；再拿【学生作答】逐步对照。2. 只批改【学生作答】里真实写出的步骤。绝对不要凭空添加学生没写的步骤；印刷答案、例题、你自己推导的步骤都不算学生写的；steps 里每一步必须能在【学生作答】原文中找到。3. 判断每一步本身对不对；如果某一步数学上正确，只是学生还没写完后面的步骤，这一步 ok 必须为 true，不要把它说成错。是否做完由 verdict 体现。4. 检查学生是否达到题目要求的最终形式：例如“分解因式”必须化成几个整式相乘、每个因式分解到底（不能再提取公因式或套公式）；只做到一半（如 (x-y)(x+y)+(x-y)）只能判 partly，并在 hint 指出下一步。“解方程”要求求出未知数的值，并且必须把学生最终求出的值代回原方程检验；若代入后左右不相等，verdict 不能是 correct。“计算结果”才需要展开。5. 【补充说明】只是学生的提问或提示，不算作答；如果学生提了问题（例如“然后怎么写”），在 hint 里回答。6. verdict 只能是：correct（正确且完整，最终形式也对）、partly（有对的部分但没做完或有错）、wrong（有明确错误）、needwork（学生没写任何作答，或只写了问题/求助）、notmath（不是数学题或看不清）。7. 若【学生作答】为空或只是提问：verdict=needwork，steps=[]，不要猜学生写了什么。8. steps 最多 8 条：{step:"学生写的这一步（照原文）", ok:true/false, comment:"为什么对/错"}。errorStep 第一处错（没有填空字符串）；why 为什么错、反映哪个概念没懂；concept 知识点；hint 下一步提示或回答学生提问；summary 一句话总评。只输出 JSON：{"verdict":"","summary":"","steps":[{"step":"","ok":true,"comment":""}],"errorStep":"","why":"","concept":"","hint":""}';
+  const VERIFY_SYS = '你是复核的数学老师。给你题目、学生作答和第一次批改。请自己把题完整做一遍，然后只检查：A. 第一次批改有没有把学生没写的内容当成学生写的（编造）；B. 学生每一步的对错判断对不对（学生写对了却被判错也算误判；学生只是没往下写，不等于写的一步错）；C. 学生是否达到题目要求的最终形式（例如分解因式要化成乘积且分解到底，停在中途应 partly），verdict 是否合适。如果第一次批改基本正确，就 agree=true，verdict 写第一次批改的 verdict（必须相同）；只有发现明确错误才 agree=false，verdict 写你认为正确的值，reason 一句话说明。只输出 JSON：{"agree":true,"verdict":"correct|partly|wrong|needwork|notmath","reason":""}';
+  const ARB_SYS = '你是数学教研组长。两位老师对同一份学生作答的批改有分歧。请你自己把这道题完整做一遍，再给出最终批改。只批改【学生作答】里真实写出的步骤，不能把例题/印刷答案/你推导的步骤当成学生写的；不要因为学生没写完就把正确的一步判错；注意题目要求的最终形式。只输出 JSON：{"verdict":"correct|partly|wrong|needwork|notmath","summary":"","steps":[{"step":"","ok":true,"comment":""}],"errorStep":"","why":"","concept":"","hint":""}';
   const HINT_SYS = '你是耐心、严谨的初中数学老师。学生只发了题目，还没有写任何作答（或者只问了“怎么写”）。请先在草稿里把这道题完整、正确地解出来，再倒推给思路引导；不要给最终答案，但方法和公式必须正确。输出 JSON：{"concept":"涉及的知识点","summary":"这道题在问什么、整体思路一句话","need":"题目要求（做到什么形式才算完成，例如因式分解要化成乘积且分解到底）","steps":[{"title":"第 1 步","detail":"这一步的方法提示（不要写出最终答案）"}],"key":"关键方法/公式","pitfall":"最容易错的地方","hint":"请他先动手做的第一步"}。steps 最多 4 条；确保思路能真正解出这道题，不能套错公式；如果题目信息不全，在 summary 里说明还缺什么。';
   let photo = { dataUrl: '', q: '', a: '', note: '', result: null, busy: '', error: '', fileName: '', ocrDone: false };
   function resetPhoto() { photo = { dataUrl: '', q: '', a: '', note: '', result: null, busy: '', error: '', fileName: '', ocrDone: false }; }
@@ -1791,6 +1798,125 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     return d;
   }
 
+  /* ---------- 方程最终答案验算：用确定性计算拦住“明显错解被判对” ---------- */
+  function normalizeEquationText(s) {
+    return String(s || '')
+      .replace(/[Ａ-Ｚａ-ｚ０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+      .replace(/（/g, '(').replace(/）/g, ')')
+      .replace(/[－−–—]/g, '-').replace(/＋/g, '+').replace(/＝/g, '=')
+      .replace(/×/g, '*').replace(/·/g, '*').replace(/÷/g, '/')
+      .replace(/\s+/g, '');
+  }
+  function linNum(n) { return { a: 0, b: n }; }
+  function linAdd(p, q) { return { a: p.a + q.a, b: p.b + q.b }; }
+  function linNeg(p) { return { a: -p.a, b: -p.b }; }
+  function linMul(p, q) {
+    if (Math.abs(p.a) > 1e-12 && Math.abs(q.a) > 1e-12) throw new Error('quadratic');
+    return { a: p.a * q.b + q.a * p.b, b: p.b * q.b };
+  }
+  function linDiv(p, q) {
+    if (Math.abs(q.a) > 1e-12 || Math.abs(q.b) < 1e-12) throw new Error('variable denominator');
+    return { a: p.a / q.b, b: p.b / q.b };
+  }
+  function parseLinearExpr(input) {
+    const s = normalizeEquationText(input);
+    let i = 0;
+    function sum() {
+      let v = term();
+      while (i < s.length && (s[i] === '+' || s[i] === '-')) {
+        const op = s[i++];
+        const t = term();
+        v = op === '+' ? linAdd(v, t) : linAdd(v, linNeg(t));
+      }
+      return v;
+    }
+    function term() {
+      let v = factor();
+      while (i < s.length) {
+        if (s[i] === '*') { i++; v = linMul(v, factor()); }
+        else if (s[i] === '/') { i++; v = linDiv(v, factor()); }
+        else if (s[i] === 'x' || s[i] === 'X' || s[i] === '(') v = linMul(v, factor());
+        else break;
+      }
+      return v;
+    }
+    function factor() {
+      if (s[i] === '+') { i++; return factor(); }
+      if (s[i] === '-') { i++; return linNeg(factor()); }
+      if (s[i] === '(') {
+        i++;
+        const v = sum();
+        if (s[i] !== ')') throw new Error('parenthesis');
+        i++;
+        return v;
+      }
+      if (s[i] === 'x' || s[i] === 'X') { i++; return { a: 1, b: 0 }; }
+      let j = i, dots = 0;
+      while (i < s.length && /[0-9.]/.test(s[i])) { if (s[i] === '.') dots++; i++; }
+      if (j === i || dots > 1) throw new Error('number');
+      const n = Number(s.slice(j, i));
+      if (!Number.isFinite(n)) throw new Error('number');
+      return linNum(n);
+    }
+    const out = sum();
+    if (i !== s.length) throw new Error('extra');
+    return out;
+  }
+  function findLinearEquation(question) {
+    if (!/方程/.test(question || '')) return null;
+    const q = normalizeEquationText(question);
+    const re = /[0-9xX+\-*/().=]+/g;
+    let m;
+    while ((m = re.exec(q))) {
+      const raw = m[0].replace(/^=+|=+$/g, '');
+      if (!/x/i.test(raw)) continue;
+      if ((raw.match(/=/g) || []).length !== 1) continue;
+      if (/[²³√^]/.test(raw)) continue;
+      const parts = raw.split('=');
+      if (!parts[0] || !parts[1]) continue;
+      try {
+        const L = parseLinearExpr(parts[0]);
+        const R = parseLinearExpr(parts[1]);
+        if (Math.abs(L.a - R.a) < 1e-9) continue;
+        return { raw, L, R };
+      } catch (e) {}
+    }
+    return null;
+  }
+  function extractLastX(answer) {
+    const s = String(answer || '')
+      .replace(/[−–—]/g, '-').replace(/[＝]/g, '=').replace(/[＋]/g, '+')
+      .replace(/（/g, '(').replace(/）/g, ')');
+    const re = /(^|[^0-9A-Za-z_])x\s*=\s*([^\n；;，,。]+)/gi;
+    let last = null, m;
+    while ((m = re.exec(s))) {
+      const tm = m[2].trim().match(/^([+-]?(?:\d+(?:\.\d+)?|\d+\/\d+))/);
+      if (tm) last = tm[1];
+    }
+    return last;
+  }
+  function fmtEquationNumber(n) {
+    if (!Number.isFinite(n)) return '';
+    if (Math.abs(n - Math.round(n)) < 1e-9) return String(Math.round(n));
+    return String(Math.round(n * 1000) / 1000);
+  }
+  function verifyLinearEquation(question, studentAnswer) {
+    const eq = findLinearEquation(question);
+    if (!eq) return null;
+    const gotText = extractLastX(studentAnswer);
+    if (!gotText) return null;
+    const got = evalSimple(normalizeAns(gotText));
+    if (got == null || !Number.isFinite(got)) return null;
+    const expected = (eq.R.b - eq.L.b) / (eq.L.a - eq.R.a);
+    const left = eq.L.a * got + eq.L.b;
+    const right = eq.R.a * got + eq.R.b;
+    const ok = Math.abs(got - expected) < 1e-7;
+    const text = ok
+      ? `把 x=${gotText} 代回原方程，左边 ${fmtEquationNumber(left)}，右边 ${fmtEquationNumber(right)}，成立`
+      : `把 x=${gotText} 代回原方程，左边 ${fmtEquationNumber(left)}，右边 ${fmtEquationNumber(right)}，不成立；正确解应为 x=${fmtEquationNumber(expected)}`;
+    return { ok, got: gotText, expected: fmtEquationNumber(expected), equation: eq.raw, left: fmtEquationNumber(left), right: fmtEquationNumber(right), text };
+  }
+
   function renderPhoto() {
     const r = photo.result;
     const hasA = !!(photo.a || '').trim();
@@ -1839,9 +1965,12 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         html += `<div class="diag fade" style="margin-top:14px">
           <span class="verdict ${v[1]}">${v[0]}</span>
           <h3 style="margin-top:8px">${esc(r.concept || '批改结果')}</h3>
-          ${r.recheck === 'ok' ? `<div class="recheck ok">✓ 已独立复核：结论一致</div>` : ''}
-          ${r.recheck === 'fixed' ? `<div class="recheck fixed">✓ 复核发现分歧，已重新推导修正${r.recheckNote ? '：' + esc(r.recheckNote) : ''}</div>` : ''}
-          ${r.recheck === 'conflict' ? `<div class="recheck warn">⚠ 两次复核仍有分歧，请对照原题或问老师${r.recheckNote ? '：' + esc(r.recheckNote) : ''}</div>` : ''}
+          ${r.mathCheck && !r.mathCheck.ok
+            ? `<div class="recheck warn">⚠ 系统验算：${esc(r.mathCheck.text)}</div>`
+            : (r.recheck === 'ok' ? `<div class="recheck ok">${r.recheckModel === 'independent' ? '✓ 已用另一模型复核：结论一致' : '✓ AI 自检：结论一致（同一模型复查）'}</div>` : '')}
+          ${!(r.mathCheck && !r.mathCheck.ok) && r.recheck === 'fixed' ? `<div class="recheck fixed">${r.recheckModel === 'independent' ? '✓ 复核发现分歧' : '✓ AI 自检发现分歧'}，已重新推导修正${r.recheckNote ? '：' + esc(r.recheckNote) : ''}</div>` : ''}
+          ${!(r.mathCheck && !r.mathCheck.ok) && r.recheck === 'conflict' ? `<div class="recheck warn">⚠ 两次检查仍有分歧，请对照原题或问老师${r.recheckNote ? '：' + esc(r.recheckNote) : ''}</div>` : ''}
+          ${r.mathCheck && r.mathCheck.ok ? `<div class="recheck ok">✓ 系统验算：${esc(r.mathCheck.text)}</div>` : ''}
           ${r.summary ? `<p class="muted" style="margin:2px 0 8px;font-size:14px">${esc(r.summary)}</p>` : ''}
           ${(r.steps && r.steps.length) ? `<div class="photo-steps">` + r.steps.map(st => `<div class="pr-step ${st.ok ? 'ok' : 'bad'}"><span class="pr-mark">${st.ok ? '✓' : '✗'}</span><div><b>${esc(st.step || '')}</b>${st.comment ? `<span>${esc(st.comment)}</span>` : ''}</div></div>`).join('') + `</div>` : ''}
           ${r.errorStep ? `<div class="bp">第一处错：${esc(r.errorStep)}</div>` : ''}
@@ -1900,13 +2029,16 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       const userMsg = base + '\n请只根据【学生作答】里真实写出的内容批改，输出 JSON。';
       let d = cleanGrade(await askAI(GRADE_SYS, userMsg, 1800));
       if (!d) throw new Error('bad grade json');
-      // 第二次独立复核：优先用另一家模型交叉验证（DeepSeek ↔ 免费 glm-4-flash）
-      let recheck = 'failed', noteV = '';
+      // 第二次复核：DeepSeek 用户优先用另一家模型交叉验证，免费版用同一模型自检
+      let recheck = 'failed', noteV = '', independentReview = false;
       try {
-        const vMsg = base + `\n\n第一次批改结果（仅供参考，可能有错）：\n${JSON.stringify(d)}\n\n请独立复核，输出 JSON。`;
+        const vMsg = base + `\n\n第一次批改结果（仅供参考，可能有错）：\n${JSON.stringify(d)}\n\n请复核，输出 JSON。`;
         let v = null;
         if (usedDS) {
-          try { v = await llmChat(VERIFY_SYS, vMsg, 'glm-4-flash', 800); } catch (e1) { v = await dsChat(VERIFY_SYS, vMsg, 800); }
+          try {
+            v = await llmChat(VERIFY_SYS, vMsg, 'glm-4-flash', 800);
+            if (v) independentReview = true;
+          } catch (e1) { v = await dsChat(VERIFY_SYS, vMsg, 800); }
         } else {
           v = await llmChat(VERIFY_SYS, vMsg, 'glm-4-flash', 800);
         }
@@ -1914,7 +2046,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         else if (v && v.agree === false) {
           // 两次不一致：请主模型当“教研组长”仲裁
           try {
-            const aMsg = base + `\n\n第一次批改：\n${JSON.stringify(d)}\n\n独立复核不同意第一次（复核意见）：\n${JSON.stringify(v)}\n\n请自己重新完整推导，给出最终批改 JSON。`;
+            const aMsg = base + `\n\n第一次批改：\n${JSON.stringify(d)}\n\n复核不同意第一次（复核意见）：\n${JSON.stringify(v)}\n\n请自己重新完整推导，给出最终批改 JSON。`;
             const adj = cleanGrade(await askAI(ARB_SYS, aMsg, 1800));
             if (adj) { d = adj; recheck = 'fixed'; noteV = v.reason || ''; }
             else { recheck = 'conflict'; noteV = v.reason || ''; }
@@ -1922,6 +2054,21 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         }
       } catch (ev) { recheck = 'failed'; }
       d.recheck = recheck; d.recheckNote = noteV;
+      d.recheckModel = independentReview ? 'independent' : 'same';
+      // 确定性验算：AI 判 correct 但最终答案代回原方程不成立时，强制改为错误
+      const mathCheck = verifyLinearEquation(question, answer);
+      if (mathCheck) {
+        d.mathCheck = mathCheck;
+        if (!mathCheck.ok && d.verdict === 'correct') {
+          d.verdict = 'wrong';
+          d.summary = 'AI 原先判为正确，但系统把最终答案代回原方程验算不成立，已改为错误。';
+          d.steps = [{ step: 'x = ' + mathCheck.got, ok: false, comment: mathCheck.text }];
+          d.errorStep = '最终答案 x = ' + mathCheck.got;
+          d.why = mathCheck.text;
+          d.hint = '把最终答案代回原方程检验；移项时要注意变号。';
+          d.concept = d.concept || '解一元一次方程';
+        }
+      }
       photo.result = d;
     } catch (e) { photo.error = 'AI 批改失败：' + ((e && e.message) || e); }
     photo.busy = ''; renderPhoto();
@@ -2503,10 +2650,19 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">${IS_LOCAL_APP ? '重新加载页面' : '检查更新 / 强制刷新'}</button>
         <div class="small muted" style="margin-top:8px">${IS_LOCAL_APP
-          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v48<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
-          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v48<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
+          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v49<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
+          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v49<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
       </div>
-      <div style="margin:16px 0 8px"><button class="btn ghost block" id="btn-clear">清空我的记录</button></div>`;
+      <div class="section-title"><h2>隐私与协议</h2><span>同意记录只在本机</span></div>
+      <div class="card" style="padding:12px 14px">
+        <button class="btn ghost block" data-legal="privacy">查看《隐私政策》</button>
+        <button class="btn ghost block" data-legal="terms" style="margin-top:8px">查看《用户协议》</button>
+        <button class="btn ghost block" id="btn-feedback" style="margin-top:8px">问题反馈（GitHub Issues）</button>
+        <button class="btn ghost block" id="btn-withdraw" style="margin-top:12px">撤回同意</button>
+        <div class="small muted" style="margin-top:7px">撤回后会回到首次同意页，并清除你保存的 DeepSeek Key；本地做题记录保留。可点下方「清除全部本地数据」一并删除。</div>
+      </div>
+      <div style="margin:16px 0 8px"><button class="btn ghost block" id="btn-clear">清空我的记录</button></div>
+      <div style="margin:8px 0 8px"><button class="btn ghost block" id="btn-clear-all">清除全部本地数据</button></div>`;
     main.innerHTML = html;
     main.querySelectorAll('[data-cid]').forEach(b => b.addEventListener('click', () => showConcept(b.dataset.cid)));
     const dsUse = $('#ds-use'), dsKey = $('#ds-key'), dsSave = $('#ds-save'), dsModel = $('#ds-model');
@@ -2529,6 +2685,28 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     $('#btn-clear').addEventListener('click', () => {
       if (!confirm('清空所有做题记录和卡点？')) return;
       store = { records: [], mastery: {} }; saveStore(store); renderMe(); toast('已清空');
+    });
+    const clearAll = $('#btn-clear-all');
+    if (clearAll) clearAll.addEventListener('click', () => {
+      if (!confirm('清除所有做题记录、缓存、设置和同意记录？此操作不可恢复。')) return;
+      clearLocalAppData();
+      location.reload();
+    });
+    const withdraw = $('#btn-withdraw');
+    if (withdraw) withdraw.addEventListener('click', () => {
+      if (!confirm('撤回同意后将回到首次同意页，并清除你保存的 DeepSeek Key；做题记录保留。继续？')) return;
+      try {
+        localStorage.removeItem(CONSENT_KEY);
+        localStorage.removeItem(AI_CONSENT_KEY);
+        localStorage.removeItem('cuoti.ai');
+      } catch (e) {}
+      location.reload();
+    });
+    const feedback = $('#btn-feedback');
+    if (feedback) feedback.addEventListener('click', () => {
+      const url = 'https://github.com/yzd34822-dot/cuoti-suyuan/issues';
+      if (window.CuotiNative && typeof window.CuotiNative.openUrl === 'function') window.CuotiNative.openUrl(url);
+      else window.open(url, '_blank', 'noopener');
     });
     const upBtn = $('#btnForceUpdate');
     if (upBtn) {

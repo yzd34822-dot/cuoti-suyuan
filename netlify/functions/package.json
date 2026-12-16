@@ -1,0 +1,8 @@
+{
+  "name": "cuoti-functions",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "msedge-tts": "^1.3.0"
+  }
+}

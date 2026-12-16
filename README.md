@@ -18,21 +18,22 @@ https://yzd34822-dot.github.io/cuoti-suyuan/
 
 ## 功能
 - 题库：选择 + 填空；按难度（简单/中等/难）和章节筛选；中考易错题风格（分类讨论/隐含条件/增根/对应关系等）
-- 拍照大题批改：上传图片 → 智谱 glm-4v-flash OCR → glm-4-plus 逐步骤批改（哪步错、为什么、涉及概念、下一步提示）
-- AI 直连：诊断/批改走 cantogo 的智谱接口（CORS 开放），失败自动换模型或本地兜底
+- 拍照大题批改：上传图片 → 智谱 glm-4v-flash OCR → 智谱 glm-4-flash 逐步骤批改（哪步错、为什么、涉及概念、下一步提示）；线性方程最终答案会再用确定性计算代回验算
+- AI 接口：诊断/批改走知源自有 Netlify Functions（来源校验 + 基础限流），上游智谱；未配置自有 `ZHIPU_KEY` 时暂转发到旧智谱 Vercel 部署；失败时本地兜底
 - 18 题诊断卷：选年级自动出 18 题（1–10 选择简单/中等，11–12 选择难，13–17 填空简单/中等，18 填空难）；中途不显示答案，交卷后统一批改
 - 完成后按错题概念和前置概念，定制推荐 6 道相关练习
 - 六册 24 章，仍支持按章节自由练
 - 答错或「这题我不会」→ 说思路（文本 / 浏览器语音识别）→ /api/analyze 诊断
 - 诊断结果：卡点概念、溯源链（前置概念）、回看章节、提示、追问、同概念再练一题
 - 概念图：120 概念按册列出，点亮/红灯，点开看前置链
-- 我的：做题记录、正确率、卡点概念、清空
+- 我的：做题记录、正确率、卡点概念、清空；隐私与协议、撤回同意、清除全部本地数据、问题反馈
 - 本地存储（localStorage `cuoti.v2`）；AI 不可用时按概念权重本地兜底
 
 ## 技术
 - 纯前端 PWA（vanilla JS），Service Worker 离线
-- Netlify Function `netlify/functions/analyze.js`：ZHIPU_KEY（如配）→ 否则转发 cantogo 的 /api/translate（其再转 Vercel 的智谱 key）
-- 模型 glm-4-flash；数据脚本在 `gen/`（可复现：gen_data → fix_questions → audit → build_data）
+- 自有接口：`netlify/functions/translate.mjs`（AI/OCR）与 `tts.mjs`（朗读，腾讯云 + Edge 回退）；`_redirects` 把 `/api/*` 映射到函数
+- 接口稳定地址：`https://cuoti-api--cuoti-suyuan.netlify.app`（Netlify 生产部署被账号限制，用 `netlify deploy --alias cuoti-api` 更新这个别名；不要改别名）
+- 模型 glm-4-flash / glm-4v-flash；数据脚本在 `gen/`（可复现：gen_data → fix_questions → audit → build_data）
 
 ## 3D / 互动模型（labs.js + solid3d.js）
 - 知识点列表点开 → 每个概念一张互动实验室：
@@ -78,3 +79,13 @@ https://yzd34822-dot.github.io/cuoti-suyuan/
 - 讯飞语音识别的 APIKey/APISecret 不再写在前端；改由知源自己的腾讯云函数签发临时鉴权地址
 - 免费版 AI 继续使用智谱 glm-4-flash（Key 在智谱代理的服务器环境变量中）
 - Pro 包内置的 DeepSeek Key 不要用于公开上架；等付费/授权流程做好后再迁到服务器
+
+## v49 AI 批改与隐私修复
+- AI 批改不再宣称“独立复核”：免费版第二次检查显示为“AI 自检（同一模型复查）”，DeepSeek 版用另一模型时显示“已用另一模型复核”
+- 解方程类题目新增确定性最终答案验算：把学生最后写出的 x 值代回原方程，明显错解即使 AI 判对也会被改为错误
+- AI 诊断的追问改为安全模板，避免模型编造“绝对值可以是负数”这类错误结论
+- 修复 5 道已知错题、13 道填空题“只写一个根也算对”的备选答案；另外修正了几道明显答案错误和错误备选
+- AI/OCR 与朗读改用知源自己的 Netlify Functions，加来源校验、模型白名单、请求体大小和基础 IP 限流；TTS 通过知源自己的函数直接调用腾讯云（仍使用当前腾讯云账号的语音额度），保留 Edge 回退
+- 说明：智谱 Key 目前仍在 Vercel 敏感环境变量里，无法导出；AI 接口已换成知源自有函数并限流，但上游仍转发到旧 Vercel 部署。等拿到自有的智谱 Key 后，只需在 Netlify 设置 `ZHIPU_KEY` 即可完全独立
+- Android：关闭 `usesCleartextTraffic`、`allowBackup`、WebView 文件/内容访问和混合内容；网络仅允许 HTTPS
+- 隐私入口补回“我的 → 隐私与协议”：可重新查看协议、撤回同意、清除全部本地数据、打开 GitHub Issues 反馈；协议文本同步更新

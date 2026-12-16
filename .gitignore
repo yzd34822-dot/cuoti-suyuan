@@ -1,0 +1,9 @@
+.netlify/
+node_modules/
+netlify/functions/node_modules/
+android/.gradle/
+android/app/build/
+android/local.properties
+*.apk
+*.p12
+*.keystore
