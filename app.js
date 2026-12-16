@@ -35,8 +35,7 @@
   const IS_LOCAL_APP = /CuotiLocal\/1\.0/.test(navigator.userAgent || '') || /[?&]native=1(?:&|$)/.test(location.search);
   const CONSENT_KEY = 'cuoti.consent';
   const AI_CONSENT_KEY = 'cuoti.aiConsent';
-  const CONSENT_VERSION = '2026-12-16';
-  const CONTACT_URL = 'https://github.com/yzd34822-dot/cuoti-suyuan/issues';
+  const CONSENT_VERSION = '2026-12-16-v2';
 const TTS_URL = 'https://cantogo-hk.netlify.app/api/tts';
 let ttsOn = true;
 try { if (localStorage.getItem('cuoti.tts') === '0') ttsOn = false; } catch (e) {}
@@ -290,19 +289,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     return !!(c && c.version === CONSENT_VERSION);
   }
   function saveConsent() {
-    try { localStorage.setItem(CONSENT_KEY, JSON.stringify({ version: CONSENT_VERSION, ts: Date.now() })); } catch (e) {}
-  }
-  function hasAiConsent() {
-    try { return localStorage.getItem(AI_CONSENT_KEY) === '1'; } catch (e) { return false; }
-  }
-  function openExternalUrl(url) {
-    try {
-      if (window.CuotiNative && typeof window.CuotiNative.openUrl === 'function') {
-        window.CuotiNative.openUrl(url); return;
-      }
-      const w = window.open(url, '_blank', 'noopener');
-      if (!w) location.href = url;
-    } catch (e) { location.href = url; }
+    try { localStorage.setItem(CONSENT_KEY, JSON.stringify({ version: CONSENT_VERSION, ts: Date.now() })); localStorage.setItem(AI_CONSENT_KEY, '1'); } catch (e) {}
   }
   function openLegalDoc(kind) {
     const page = kind === 'terms' ? 'terms.html' : 'privacy.html';
@@ -328,7 +315,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     mask.innerHTML = `<div class="consent-card">
       <div class="consent-brand"><span class="logo">源</span><span class="brand-name">知源</span></div>
       <h2>欢迎使用知源</h2>
-      <p>开始前，请阅读并同意以下协议。我们只会在你主动使用对应功能时申请相机、麦克风等权限；同意前不会申请这些权限，也不会开启联网智能功能。</p>
+      <p>开始前，请阅读并同意以下协议。点击“同意并进入”即表示你已阅读并同意《用户协议》和《隐私政策》，其中包括使用 AI 讲解、拍照批改、语音输入/朗读时，将必要的文字、图片、语音发送给第三方服务处理（可能涉及跨境传输）。我们只会在你主动使用对应功能时申请相机、麦克风权限。</p>
       <div class="consent-legal-links">
         <button type="button" data-legal="terms">《用户协议》</button>
         <button type="button" data-legal="privacy">《隐私政策》</button>
@@ -336,7 +323,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <label class="consent-check"><input type="checkbox" id="consent-check"><span>我已阅读并同意上述协议</span></label>
       <button class="btn primary block" id="consent-agree" disabled>同意并进入</button>
       <button class="btn ghost block" id="consent-refuse" style="margin-top:8px">不同意</button>
-      <div class="consent-hint" id="consent-hint">如你未满 14 周岁，请在监护人陪同下阅读并同意。AI 讲解、拍照批改、语音输入/朗读等联网智能功能会在首次使用前另行征求你的同意。</div>
+      <div class="consent-hint" id="consent-hint">如你未满 14 周岁，请在监护人陪同下阅读并同意。同意后，应用内的 AI、拍照批改和语音功能均按同一份同意使用，不再重复弹窗。</div>
     </div>`;
     document.body.appendChild(mask);
     const cb = mask.querySelector('#consent-check');
@@ -354,35 +341,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       if (hint) hint.textContent = '如不同意，请关闭本应用或本页面。未同意前，我们不会进入应用或申请相机、麦克风权限。';
     });
   }
-  let aiConsentPromise = null;
-  function ensureAiConsent() {
-    if (hasAiConsent()) return Promise.resolve(true);
-    if (aiConsentPromise) return aiConsentPromise;
-    aiConsentPromise = new Promise(resolve => {
-      const mask = document.createElement('div');
-      mask.className = 'ai-consent-mask';
-      mask.innerHTML = `<div class="ai-consent-card">
-        <div class="consent-brand"><span class="logo">源</span><span class="brand-name">知源</span></div>
-        <h2>使用联网智能功能</h2>
-        <p>AI 讲解、AI 批改、AI 课件、语音输入和语音朗读会将题目、作答、图片或语音等必要内容发送给第三方服务处理，可能涉及跨境传输。请先阅读<button class="link-inline" type="button" data-legal="privacy">《隐私政策》</button>中的相关说明。</p>
-        <label class="consent-check"><input type="checkbox" id="ai-consent-check"><span>我已阅读并同意联网智能功能的数据处理说明</span></label>
-        <button class="btn primary block" id="ai-consent-ok" disabled>同意并继续</button>
-        <button class="btn ghost block" id="ai-consent-no" style="margin-top:8px">暂不使用</button>
-        <div class="consent-hint">不同意只影响联网智能功能；题库、18题诊断、错题记录和推荐练习仍可离线使用。</div>
-      </div>`;
-      document.body.appendChild(mask);
-      const finish = val => {
-        if (val) { try { localStorage.setItem(AI_CONSENT_KEY, '1'); } catch (e) {} }
-        mask.remove(); aiConsentPromise = null; resolve(!!val);
-      };
-      const cb = mask.querySelector('#ai-consent-check');
-      const ok = mask.querySelector('#ai-consent-ok');
-      cb.addEventListener('change', () => { ok.disabled = !cb.checked; });
-      ok.addEventListener('click', () => { if (cb.checked) finish(true); });
-      mask.querySelector('#ai-consent-no').addEventListener('click', () => finish(false));
-    });
-    return aiConsentPromise;
-  }
+  function ensureAiConsent() { return Promise.resolve(hasConsent()); }
 
   /* ---------- 首页 ---------- */
   function gradeStats(g) {
@@ -2492,8 +2451,6 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   function renderMe() {
     const recs = store.records.slice().reverse();
     const total = recs.length; const right = recs.filter(r => r.correct).length;
-    let consentTime = '—';
-    try { const ci = consentInfo(); if (ci && ci.ts) consentTime = new Date(ci.ts).toLocaleDateString('zh-CN'); } catch (e) {}
     const distinctWrong = quickWrongs().length;
     const stuck = Object.entries(store.mastery).filter(([, m]) => m.bad > 0).sort((a, b) => b[1].bad - a[1].bad).slice(0, 8);
     let html = `<div class="section-title"><h2>我的</h2><span>记录只存在这台设备</span></div>
@@ -2541,29 +2498,12 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       </div>`;
     });
     html += `</div>
-      <div class="section-title"><h2>隐私与协议</h2><span>查看协议 · 管理同意</span></div>
-      <div class="card" style="padding:13px 15px 14px">
-        <div class="row" style="flex-wrap:wrap;gap:8px">
-          <button class="btn ghost small" data-legal="privacy">隐私政策</button>
-          <button class="btn ghost small" data-legal="terms">用户协议</button>
-          <button class="btn ghost small" id="btn-feedback">反馈与联系</button>
-        </div>
-        <label class="row" style="gap:9px;align-items:flex-start;margin-top:12px">
-          <input type="checkbox" id="ai-consent-toggle" ${hasAiConsent() ? 'checked' : ''} style="margin-top:4px;width:17px;height:17px;accent-color:var(--accent)">
-          <span class="small muted">允许联网智能功能（AI 讲解、拍照批改、语音输入/朗读）把必要的文字、图片和语音发送给第三方服务，可能涉及跨境处理。<br><span class="small muted">关闭后，离线题库、18题组卷、错题记录仍可使用。</span></span>
-        </label>
-        <div class="small muted" style="margin-top:8px">同意版本：${CONSENT_VERSION} · 首次同意时间：${consentTime}</div>
-        <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
-          <button class="btn ghost small" id="btn-withdraw">撤回隐私同意</button>
-          <button class="btn ghost small" id="btn-wipe-all">清除全部本地数据</button>
-        </div>
-      </div>
       <div class="section-title"><h2>更新</h2><span>${IS_LOCAL_APP ? '内置题库 · 离线可用' : '内容自动更新，不用重装'}</span></div>
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">${IS_LOCAL_APP ? '重新加载页面' : '检查更新 / 强制刷新'}</button>
         <div class="small muted" style="margin-top:8px">${IS_LOCAL_APP
-          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v46<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
-          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v46<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
+          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v47<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
+          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v47<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
       </div>
       <div style="margin:16px 0 8px"><button class="btn ghost block" id="btn-clear">清空我的记录</button></div>`;
     main.innerHTML = html;
@@ -2588,25 +2528,6 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     $('#btn-clear').addEventListener('click', () => {
       if (!confirm('清空所有做题记录和卡点？')) return;
       store = { records: [], mastery: {} }; saveStore(store); renderMe(); toast('已清空');
-    });
-    const aiToggle = $('#ai-consent-toggle');
-    if (aiToggle) aiToggle.addEventListener('change', () => {
-      try { localStorage.setItem(AI_CONSENT_KEY, aiToggle.checked ? '1' : '0'); } catch (e) {}
-      toast(aiToggle.checked ? '已开启联网智能功能' : '已关闭联网智能功能');
-    });
-    const fb = $('#btn-feedback');
-    if (fb) fb.addEventListener('click', () => openExternalUrl(CONTACT_URL));
-    const withdraw = $('#btn-withdraw');
-    if (withdraw) withdraw.addEventListener('click', () => {
-      if (!confirm('撤回隐私同意后将回到首次使用同意页；本地学习记录不会自动删除。继续？')) return;
-      try { localStorage.removeItem(CONSENT_KEY); localStorage.setItem(AI_CONSENT_KEY, '0'); } catch (e) {}
-      location.reload();
-    });
-    const wipe = $('#btn-wipe-all');
-    if (wipe) wipe.addEventListener('click', () => {
-      if (!confirm('将删除本应用在本机保存的做题记录、错题、缓存、AI 设置和同意记录，且不可恢复。继续？')) return;
-      try { Object.keys(localStorage).forEach(k => { if (k.indexOf('cuoti.') === 0) localStorage.removeItem(k); }); } catch (e) {}
-      location.reload();
     });
     const upBtn = $('#btnForceUpdate');
     if (upBtn) {
@@ -2634,12 +2555,6 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     if (legal) {
       const c = legal.querySelector('[data-close-legal]');
       if (c) c.click(); else legal.remove();
-      return true;
-    }
-    const aiMask = document.querySelector('.ai-consent-mask');
-    if (aiMask) {
-      const no = aiMask.querySelector('#ai-consent-no');
-      if (no) no.click(); else aiMask.remove();
       return true;
     }
     if (document.getElementById('consent-mask')) return false;
