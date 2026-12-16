@@ -36,20 +36,13 @@ public class MainActivity extends Activity {
     private boolean keyChecked = false;
     private boolean classroomImmersive = false;
     private static final int REQ_FILE = 1001;
+    private static final int REQ_WEB_MEDIA = 1002;
+    private PermissionRequest pendingWebPermission;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        if (Build.VERSION.SDK_INT >= 23) {
-            java.util.List<String> need = new java.util.ArrayList<>();
-            if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
-                need.add(Manifest.permission.CAMERA);
-            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
-                need.add(Manifest.permission.RECORD_AUDIO);
-            if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), 1);
-        }
-
         webView = new WebView(this);
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
@@ -75,7 +68,23 @@ public class MainActivity extends Activity {
             public void onPermissionRequest(final PermissionRequest request) {
                 runOnUiThread(new Runnable() {
                     @Override
-                    public void run() { request.grant(request.getResources()); }
+                    public void run() {
+                        if (request == null) return;
+                        if (Build.VERSION.SDK_INT < 23) { request.grant(request.getResources()); return; }
+                        java.util.List<String> need = new java.util.ArrayList<>();
+                        for (String res : request.getResources()) {
+                            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)
+                                    && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
+                                need.add(Manifest.permission.CAMERA);
+                            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)
+                                    && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                                need.add(Manifest.permission.RECORD_AUDIO);
+                        }
+                        if (need.isEmpty()) { request.grant(request.getResources()); return; }
+                        if (pendingWebPermission != null) { pendingWebPermission.deny(); }
+                        pendingWebPermission = request;
+                        requestPermissions(need.toArray(new String[0]), REQ_WEB_MEDIA);
+                    }
                 });
             }
 
@@ -217,10 +226,33 @@ public class MainActivity extends Activity {
                 }
             });
         }
+        @JavascriptInterface
+        public void exitApp() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() { finishAndRemoveTask(); }
+            });
+        }
+
+        @JavascriptInterface
+        public void openUrl(final String url) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception e) {}
+                }
+            });
+        }
     }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == REQ_WEB_MEDIA && pendingWebPermission != null) {
+            boolean granted = grantResults.length > 0;
+            for (int r : grantResults) if (r != PackageManager.PERMISSION_GRANTED) granted = false;
+            PermissionRequest pr = pendingWebPermission;
+            pendingWebPermission = null;
+            if (granted) pr.grant(pr.getResources()); else pr.deny();
+            return;
+        }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 

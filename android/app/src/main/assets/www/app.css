@@ -777,3 +777,34 @@ body{
   .ans-stem{font-size:14px}
   .ans-tags{font-size:10.5px}
 }
+
+/* 隐私同意、协议查看与 AI 同意 */
+.legal-mask{position:fixed;inset:0;z-index:400;background:rgba(16,26,48,.55);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:12px}
+.legal-sheet{width:min(820px,100%);height:min(92vh,900px);background:#fff;border-radius:18px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 24px 70px rgba(12,24,60,.32)}
+.legal-bar{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line);background:#f8fbff;flex:none}
+.legal-bar b{font-family:var(--serif);font-size:16px}
+.legal-close{width:32px;height:32px;border-radius:50%;background:#edf3fc;color:#5d6d88;font-size:15px}
+.legal-frame{width:100%;flex:1;min-height:0;border:0;background:#fff}
+
+.consent-mask,.ai-consent-mask{position:fixed;inset:0;z-index:200;background:linear-gradient(180deg,#f3f6fb,#eaf0fa);display:flex;align-items:center;justify-content:center;padding:18px;overflow-y:auto}
+.consent-card,.ai-consent-card{width:100%;max-width:560px;background:#fff;border:1px solid var(--line);border-radius:24px;box-shadow:0 22px 60px rgba(30,55,120,.18);padding:24px 22px 20px}
+.ai-consent-mask{background:rgba(16,26,48,.52);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);z-index:220}
+.ai-consent-card{max-width:520px}
+.consent-brand{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+.consent-card h2,.ai-consent-card h2{font-family:var(--serif);font-size:23px;line-height:1.35;margin:0 0 8px;color:var(--ink)}
+.consent-card p,.ai-consent-card p{font-size:13.5px;line-height:1.7;color:#4a5873;margin:0 0 12px}
+.consent-legal-links{display:flex;flex-wrap:wrap;gap:6px 12px;margin:12px 0}
+.consent-legal-links button{font-size:13.5px;font-weight:700;color:var(--accent);padding:0}
+.consent-check{display:flex;align-items:flex-start;gap:9px;background:#f4f8ff;border:1px solid #dfe9fb;border-radius:13px;padding:11px 12px;font-size:13.5px;line-height:1.55;color:#33435f;cursor:pointer}
+.consent-check input{flex:none;width:18px;height:18px;margin-top:2px;accent-color:var(--accent)}
+.consent-card .btn,.ai-consent-card .btn{margin-top:12px}
+.consent-hint{margin-top:12px;font-size:11.5px;line-height:1.65;color:#7c8ca5}
+.link-inline{background:none;border:0;padding:0;font:inherit;color:var(--accent);text-decoration:underline;cursor:pointer}
+.pill.source-ai{background:#e8edff;color:#2b3d8f}
+@media (max-width:560px){
+  .legal-mask{padding:0}
+  .legal-sheet{width:100%;height:100%;max-height:none;border-radius:0}
+  .consent-mask,.ai-consent-mask{padding:12px;align-items:flex-start}
+  .consent-card,.ai-consent-card{margin:auto 0;padding:20px 17px 16px;border-radius:20px}
+  .consent-card h2,.ai-consent-card h2{font-size:21px}
+}
