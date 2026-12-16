@@ -18,6 +18,19 @@
   function saveStore(s) { localStorage.setItem(KEY, JSON.stringify(s)); }
   let store = loadStore();
 
+  function quickWrongs(limit) {
+    const seen = new Set(), out = [];
+    for (let i = store.records.length - 1; i >= 0; i--) {
+      const r = store.records[i];
+      if (!r.correct && qById[r.qid] && !seen.has(r.qid)) {
+        seen.add(r.qid); out.push(qById[r.qid]);
+        if (limit && out.length >= limit) break;
+      }
+    }
+    return out;
+  }
+  function diffName(d) { d = +d || 1; return d >= 3 ? '难' : (d === 2 ? '中等' : '简单'); }
+
   const IS_MINE_APP = /CuotiMine/.test(navigator.userAgent || '');
 const TTS_URL = 'https://cantogo-hk.netlify.app/api/tts';
 let ttsOn = true;
@@ -252,20 +265,23 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     return { total: qs.length, done };
   }
   function renderHome() {
-    const stuckCount = Object.values(store.mastery).filter(m => m.bad > 0).length;
-    const answered = new Set(store.records.map(r => r.qid)).size;
     let html = `
-      <section class="hero card fade">
-        <div class="stamp">溯源</div>
-        <h1>做错的题，<br>卡住你的往往<em>不是这道题</em>。</h1>
-        <p>先做题，再把你脑子里的想法说出来——AI 帮你找到真正没懂的那个前置概念，告诉你该回去看哪一节。</p>
+      <section class="hero fade">
+        <div class="hero-grid"></div>
+        <div class="hero-kicker">知源 · 初中数学</div>
+        <h1>先做一套 18 题，<br>再补你真正<em>没懂的地方</em>。</h1>
+        <p>选年级自动组卷：选择 12 题 + 填空 6 题。做完后，系统按你的错题推荐相关练习。</p>
+        <div class="hero-foot"><span>人教版 · 七上到九下</span><span>${D.questions.length} 道题</span><span>${D.concepts.length} 个概念</span></div>
       </section>
-      <button class="photo-entry card fade" id="btn-photo-entry">
-        <span class="pe-ic">📷</span>
-        <span class="pe-body"><b>拍大题 · AI 批改</b><span>上传手写的解题过程，AI 逐步骤检查、指出哪一步错、为什么错，再讲一遍</span></span>
-        <span class="pe-arrow">→</span>
-      </button>
-      <div class="section-title"><h2>选一个年级开始</h2><span>人教版 · 七上到九下</span></div>
+      <div class="section-title home-sec">
+        <div><h2>选年级，自动出 18 题</h2><span>做完会根据错题，为你推荐下一组练习</span></div>
+        <button class="mini-link" id="btn-chapter-mode">按章节练</button>
+      </div>
+      <div class="exam-strip">
+        <span class="es-item"><i class="dot choice"></i>1–10 选择 · 简单/中等</span>
+        <span class="es-item"><i class="dot choice"></i>11–12 选择 · 难</span>
+        <span class="es-item"><i class="dot fill"></i>13–18 填空 · 第 18 题难</span>
+      </div>
       <div class="grade-grid">`;
     GRADE_NAMES.forEach(g => {
       const st = gradeStats(g);
@@ -275,24 +291,44 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         <button class="grade-card card" data-grade="${g}">
           <span class="arrow">→</span>
           <div class="g-name">${g}</div>
-          <div class="g-sub">${chapters.length} 章 · ${st.total} 题</div>
+          <div class="g-sub">${chapters.length} 章 · ${st.total} 道题</div>
           <div class="g-prog"><i style="width:${Math.min(100, pct)}%"></i></div>
           <div class="g-meta">已练 ${st.done}/${st.total}</div>
         </button>`;
     });
     html += `</div>
+      <button class="photo-entry card fade" id="btn-photo-entry">
+        <span class="pe-ic">📷</span>
+        <span class="pe-body"><b>拍大题 · AI 批改</b><span>上传手写过程，AI 逐步骤检查、指出错在哪，再讲一遍</span></span>
+        <span class="pe-arrow">→</span>
+      </button>
       <div class="howto card">
-        <div class="spread"><b class="serif">怎么用</b><span class="small muted">约 3 分钟一轮</span></div>
+        <div class="spread"><b class="serif">这一套怎么用</b><span class="small muted">约 20–25 分钟</span></div>
         <ol>
-          <li><b>做题</b>：选择/填空都有，可选难度，不会就点「这题我不会」。</li>
-          <li><b>说思路</b>：把你怎么想的说出来或写下来，说不下去也没关系。</li>
-          <li><b>看溯源</b>：AI 找到卡住你的前置概念和该回看的章节，再练一题验证。</li>
+          <li><b>先测</b>：选年级，自动出 18 题（选择 12 + 填空 6）。</li>
+          <li><b>看错题</b>：做完统计正确率，并把错题按概念归类。</li>
+          <li><b>再推荐</b>：根据错题和前置概念，生成一组相关练习。</li>
         </ol>
-        <div class="row small muted" style="margin-top:8px">已做 ${answered} 题 · 卡点概念 ${stuckCount} 个</div>
       </div>`;
     main.innerHTML = html;
-    main.querySelectorAll('[data-grade]').forEach(b => b.addEventListener('click', () => openChapterPicker(b.dataset.grade)));
+    main.querySelectorAll('[data-grade]').forEach(b => b.addEventListener('click', () => startDiagnostic(b.dataset.grade)));
     const pe = $('#btn-photo-entry'); if (pe) pe.addEventListener('click', () => nav('photo'));
+    const cm = $('#btn-chapter-mode'); if (cm) cm.addEventListener('click', openChapterGradePicker);
+  }
+
+  function openChapterGradePicker() {
+    let html = `<div class="close-row"><button class="x" data-close>✕</button></div>
+      <h3>按章节自由练</h3>
+      <div class="sub">先选年级，再选章节和难度；不限制 18 题。</div>
+      <div class="grade-grid sheet-grade-grid">`;
+    GRADE_NAMES.forEach(g => {
+      html += `<button class="btn ghost block sheet-grade" data-chapter-grade="${g}">${g}<span class="small muted">${D.questions.filter(q => q.grade === g).length} 题</span></button>`;
+    });
+    html += `</div>`;
+    showSheet(html);
+    $('#sheet').querySelectorAll('[data-chapter-grade]').forEach(b => b.addEventListener('click', () => {
+      hideSheet(); openChapterPicker(b.dataset.chapterGrade);
+    }));
   }
 
   function openChapterPicker(grade, diff) {
@@ -302,10 +338,10 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const chapters = [...new Set(filtered.map(qChapter))];
     const diffBtn = (v, lab) => `<button class="${diff === v ? 'on' : ''}" data-diff="${v}">${lab}</button>`;
     let html = `<div class="close-row"><button class="x" data-close>✕</button></div>
-      <h3>${grade} · 开始诊断</h3>
-      <div class="sub">随机抽 10 题（选择 + 填空），选难度和章节：</div>
+      <h3>${grade} · 按章节自由练</h3>
+      <div class="sub">随机抽 10 题（选择 + 填空），可选难度和章节：</div>
       <div class="lab-seg" style="margin:2px 0 10px">${diffBtn('all', '全部难度')}${diffBtn('1', '简单')}${diffBtn('2', '中等')}${diffBtn('3', '难')}</div>
-      <button class="btn primary block" data-pick-chapter="" style="margin-bottom:10px">全部章节 · 综合诊断（${filtered.length} 题）</button>`;
+      <button class="btn primary block" data-pick-chapter="" style="margin-bottom:10px">全部章节 · 综合练习（${filtered.length} 题）</button>`;
     chapters.forEach(ch => {
       const n = filtered.filter(q => qChapter(q) === ch).length;
       html += `<button class="btn ghost block" data-pick-chapter="${esc(ch)}" style="margin-bottom:8px;justify-content:space-between"><span>${esc(ch)}</span><span class="small muted">${n} 题</span></button>`;
@@ -331,6 +367,67 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   /* ---------- 答题 ---------- */
   function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1));[a[i], a[j]] = [a[j], a[i]]; } return a; }
 
+  function drawQuestions(grade, type, diffs, count, used, verifiedOnly) {
+    const seen = new Set(store.records.map(r => r.qid));
+    const allowed = diffs == null ? null : (Array.isArray(diffs) ? diffs : [diffs]);
+    const ok = q => !verifiedOnly || q.verified;
+    const addPool = (arr, pool) => {
+      const have = new Set(pool.map(q => q.id));
+      arr.forEach(q => { if (!have.has(q.id)) { pool.push(q); have.add(q.id); } });
+    };
+    let pool = [];
+    addPool(D.questions.filter(q => q.grade === grade && q.type === type && (!allowed || allowed.includes(q.difficulty || 1)) && q.stem && q.answer && ok(q)), pool);
+    if (!verifiedOnly && pool.length < count) {
+      addPool(D.questions.filter(q => q.grade === grade && q.type === type && q.stem && q.answer), pool);
+    }
+    if (!verifiedOnly && pool.length < count) {
+      addPool(D.questions.filter(q => q.type === type && q.stem && q.answer), pool);
+    }
+    pool = pool.filter(q => !used.has(q.id));
+    const fresh = shuffle(pool.filter(q => !seen.has(q.id)));
+    const rest = shuffle(pool.filter(q => seen.has(q.id)));
+    const picked = fresh.concat(rest).slice(0, count);
+    picked.forEach(q => used.add(q.id));
+    return picked;
+  }
+
+  function buildDiagnosticPaper(grade) {
+    const specs = [
+      ['choice', [1], 5], ['choice', [2], 5], ['choice', [3], 2],
+      ['fill', [1, 2], 5], ['fill', [3], 1]
+    ];
+    const used = new Set();
+    let list = [];
+    specs.forEach(([type, diff, n]) => {
+      list = list.concat(drawQuestions(grade, type, diff, n, used, true));
+    });
+    if (list.length < 18) {
+      list = list.concat(drawQuestions(grade, null, null, 18 - list.length, used, true));
+    }
+    list = list.slice(0, 18);
+    const ids = new Set(list.map(q => q.id));
+    return ids.size === 18 ? list : [];
+  }
+
+  function newSession(o) {
+    return Object.assign({
+      kind: 'chapter', grade: '', chapter: null, diff: 'all', list: [], idx: 0,
+      state: 'answering', selected: null, fillText: '', wrong: false, diag: null,
+      analyzed: false, reasoning: '', correct: 0, explainData: null, slideIdx: 0,
+      explainLoading: false, thinkOpen: false, genBusy: false, followupDraft: '',
+      followups: [], followupLoading: false, answerLog: []
+    }, o || {});
+  }
+
+  function startDiagnostic(grade) {
+    const list = buildDiagnosticPaper(grade);
+    if (list.length !== 18) { toast('题库暂时不够，稍后再试'); return; }
+    session = newSession({ kind: 'diagnostic', grade, list });
+    view = 'quiz'; nav('quiz'); stopTTS();
+    window.scrollTo({ top: 0 });
+    toast('已生成 18 题：选择 12 题 + 填空 6 题');
+  }
+
   function startSession(grade, chapter, diff) {
     if (diff === undefined) diff = 'all';
     let pool = D.questions.filter(q => q.grade === grade && (!chapter || qChapter(q) === chapter) && (diff === 'all' || q.difficulty === +diff));
@@ -340,14 +437,19 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const fresh = pool.filter(q => !seen.has(q.id));
     let list = shuffle(fresh).slice(0, N);
     if (list.length < N) list = list.concat(shuffle(pool.filter(q => seen.has(q.id))).slice(0, N - list.length));
-    session = { grade, chapter, diff, list, idx: 0, state: 'answering', selected: null, fillText: '', wrong: false, diag: null, analyzed: false, reasoning: '', correct: 0, explainData: null, slideIdx: 0, explainLoading: false, thinkOpen: false, genBusy: false, followupDraft: '', followups: [], followupLoading: false };
+    session = newSession({ grade, chapter, diff, list });
     view = 'quiz'; nav('quiz');
   }
 
   function normalizeAns(s) {
     return String(s == null ? '' : s).trim().toLowerCase()
       .replace(/[Ａ-Ｚａ-ｚ０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
-      .replace(/√/g, '√').replace(/\s+/g, '').replace(/[，]/g, ',').replace(/。/g, '.');
+      .replace(/[（]/g, '(').replace(/[）]/g, ')')
+      .replace(/[－−–—]/g, '-').replace(/[＋]/g, '+').replace(/[＝]/g, '=')
+      .replace(/[×·]/g, '*').replace(/[÷]/g, '/')
+      .replace(/[，、]/g, ',').replace(/：/g, ':').replace(/。/g, '.')
+      .replace(/\s+/g, '')
+      .replace(/>=/g, '≥').replace(/<=/g, '≤').replace(/!=/g, '≠');
   }
   function evalSimple(s) {
     try {
@@ -379,6 +481,10 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const opts = ['A', 'B', 'C', 'D'];
     const isFill = q.type === 'fill';
     const answered = session.state !== 'answering';
+    const paperMode = session.kind === 'diagnostic' || session.kind === 'recommend';
+    const modeLabel = session.kind === 'diagnostic' ? '18 题诊断卷' : (session.kind === 'recommend' ? '为你推荐' : '');
+    const modePill = modeLabel ? `<span class="pill paper">${modeLabel}</span>` : '';
+    const srcPill = q.source ? `<span class="pill source ${q.source === '原创' ? 'source-orig' : 'source-exam'}">${esc(q.source)}</span>` : '';
     let html = `
       <div class="quiz-head">
         <button class="small muted" id="quiz-exit">‹ 退出</button>
@@ -387,9 +493,11 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       </div>
       <div class="q-card card fade">
         <div class="q-meta">
-          <span class="pill">${esc(q.grade)}</span>
+          ${modePill}
+          ${paperMode ? '' : `<span class="pill">${esc(q.grade)}</span>`}
           ${c ? `<span class="pill teal">${esc(c.chapter || '')}</span>` : ''}
-          <span class="pill">难度 ${'●'.repeat(q.difficulty || 1)}${'○'.repeat(Math.max(0, 3 - (q.difficulty || 1)))}</span>
+          <span class="pill">${diffName(q.difficulty)} · ${isFill ? '填空' : '选择'}</span>
+          ${srcPill}
         </div>
         <div class="q-stem">${esc(q.stem)}</div>`;
     if (isFill) {
@@ -463,7 +571,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         </div>`).join('')}
         <div class="q-actions" style="margin-top:12px">
           <button class="btn ghost" id="btn-next">下一题</button>
-          <button class="btn primary" id="btn-gen-similar" ${session.genBusy ? 'disabled' : ''}>${session.genBusy ? 'AI 正在出题并复核…' : '✨ 出一道同类题'}</button>
+          ${paperMode ? '' : `<button class="btn primary" id="btn-gen-similar" ${session.genBusy ? 'disabled' : ''}>${session.genBusy ? 'AI 正在出题并复核…' : '✨ 出一道同类题'}</button>`}
         </div>`;
       } else {
         html += `<div class="q-actions">
@@ -492,9 +600,9 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         <div class="loading"><span class="dotsp"><i></i><i></i><i></i></span> AI 正在读你的思路，顺着概念图往上找卡点…</div>`;
     } else if (session.state === 'diagnosed') {
       html += renderDiag(q, session.diag);
-      html += `<button class="btn ghost block" id="btn-gen-similar" style="margin-top:12px" ${session.genBusy ? 'disabled' : ''}>${session.genBusy ? 'AI 正在出题并复核…' : '✨ 让 AI 出一道同类题'}</button>
-        <div class="q-actions" style="margin-top:10px">
-        <button class="btn ghost" id="btn-next-concept">再来一题（同概念）</button>
+      if (!paperMode) html += `<button class="btn ghost block" id="btn-gen-similar" style="margin-top:12px" ${session.genBusy ? 'disabled' : ''}>${session.genBusy ? 'AI 正在出题并复核…' : '✨ 让 AI 出一道同类题'}</button>`;
+      html += `<div class="q-actions" style="margin-top:10px">
+        ${paperMode ? '' : `<button class="btn ghost" id="btn-next-concept">再来一题（同概念）</button>`}
         <button class="btn primary" id="btn-next">${isLast ? '看本次结果' : '下一题'}</button>
       </div>`;
     }
@@ -566,6 +674,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     session.wrong = !ok;
     session.recIdx = store.records.length;
     store.records.push({ qid: q.id, correct: ok, ts: Date.now() });
+    if (!session.answerLog) session.answerLog = [];
+    session.answerLog.push({ qid: q.id, correct: ok, ts: Date.now() });
     const cid = primaryConcept(q);
     if (ok) {
       const m = store.mastery[cid] || (store.mastery[cid] = { ok: 0, bad: 0 });
@@ -922,6 +1032,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   }
 
   function nextSameConcept() {
+    if (session && (session.kind === 'diagnostic' || session.kind === 'recommend')) { toast('这套卷固定 18 题，做完看结果'); return; }
     const q = curQ(); const cid = primaryConcept(q);
     const used = new Set(session.list.map(x => x.id));
     let pool = D.questions.filter(x => x.id !== q.id && !used.has(x.id) && primaryConcept(x) === cid);
@@ -933,16 +1044,185 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     stopTTS(); window.scrollTo({ top: 0 }); renderQuiz();
   }
 
+  function sessionWrongQuestions(s) {
+    const log = Array.isArray(s.answerLog) ? s.answerLog : [];
+    return log.filter(x => !x.correct).map(x => qById[x.qid]).filter(Boolean);
+  }
+
+  function buildRecommendPlan(s) {
+    const wrongs = sessionWrongQuestions(s);
+    const used = new Set((s.list || []).map(q => q.id));
+    const seen = new Set(store.records.map(r => r.qid));
+    const taken = new Set();
+    const plan = [];
+    function add(q, reason) {
+      if (!q || plan.length >= 6 || used.has(q.id) || taken.has(q.id)) return false;
+      taken.add(q.id);
+      const cid = primaryConcept(q);
+      plan.push({ q, reason, conceptName: cid && byId[cid] ? byId[cid].name : '' });
+      return true;
+    }
+    function takeConcept(cid, count, reason) {
+      let pool = D.questions.filter(q => q.verified && !used.has(q.id) && !taken.has(q.id) && q.stem && q.answer && Object.keys(q.concepts || {}).includes(cid));
+      if (!pool.length) return 0;
+      const fresh = shuffle(pool.filter(q => !seen.has(q.id)));
+      const rest = shuffle(pool.filter(q => seen.has(q.id)));
+      let n = 0;
+      for (const q of fresh.concat(rest)) {
+        if (plan.length >= 6 || n >= count) break;
+        if (add(q, reason)) n++;
+      }
+      return n;
+    }
+    function takeAny(pool, reason) {
+      const fresh = shuffle(pool.filter(q => !seen.has(q.id)));
+      const rest = shuffle(pool.filter(q => seen.has(q.id)));
+      for (const q of fresh.concat(rest)) {
+        if (plan.length >= 6) break;
+        add(q, reason);
+      }
+    }
+
+    if (wrongs.length) {
+      const weak = new Map();
+      wrongs.forEach(q => {
+        const cid = primaryConcept(q);
+        if (cid) weak.set(cid, (weak.get(cid) || 0) + 1);
+      });
+      const ordered = [...weak.entries()].sort((a, b) => b[1] - a[1]);
+      ordered.forEach(([cid, n], idx) => {
+        if (plan.length >= 6) return;
+        const c = byId[cid]; if (!c) return;
+        takeConcept(cid, n >= 2 ? 2 : 1, `针对「${c.name}」错 ${n} 题`);
+        if (plan.length < 6 && idx < 2) {
+          const pid = (c.prereq || [])[0];
+          if (pid && byId[pid]) takeConcept(pid, 1, `前置概念「${byId[pid].name}」，先补基础`);
+        }
+      });
+      if (plan.length < 6) {
+        const chapters = new Set(wrongs.map(qChapter).filter(Boolean));
+        const related = D.questions.filter(q => q.verified && q.grade === s.grade && chapters.has(qChapter(q)) && q.stem && q.answer && !used.has(q.id));
+        takeAny(related, '巩固本卷相关章节');
+      }
+    }
+    if (plan.length < 6) {
+      const more = D.questions.filter(q => q.verified && q.grade === s.grade && q.stem && q.answer && !used.has(q.id) && (q.difficulty || 1) <= 2);
+      takeAny(more, wrongs.length ? '继续巩固本册基础' : '本卷全对，拓展提高');
+    }
+    if (plan.length < 6) {
+      const any = D.questions.filter(q => q.verified && q.grade === s.grade && q.stem && q.answer && !used.has(q.id));
+      takeAny(any, '同年级巩固练习');
+    }
+    return plan;
+  }
+
+  function startRecommendSession(parent, plan) {
+    if (!plan || !plan.length) { toast('暂时没有可推荐的题'); return; }
+    const recMeta = {};
+    plan.forEach(x => { recMeta[x.q.id] = x.reason; });
+    session = newSession({ kind: 'recommend', grade: parent.grade, list: plan.map(x => x.q), recMeta });
+    view = 'quiz'; nav('quiz'); stopTTS();
+    window.scrollTo({ top: 0 });
+  }
+
+  function renderDiagnosticDone(s) {
+    const wrongs = sessionWrongQuestions(s);
+    const total = s.list.length;
+    const right = s.answerLog ? s.answerLog.filter(x => x.correct).length : s.correct;
+    const parts = { choiceTotal: 0, choiceRight: 0, fillTotal: 0, fillRight: 0 };
+    s.list.forEach(q => { if (q.type === 'fill') parts.fillTotal++; else parts.choiceTotal++; });
+    (s.answerLog || []).forEach(x => {
+      const q = qById[x.qid]; if (!q || !x.correct) return;
+      if (q.type === 'fill') parts.fillRight++; else parts.choiceRight++;
+    });
+    const pctChoice = parts.choiceTotal ? Math.round(parts.choiceRight / parts.choiceTotal * 100) : 0;
+    const pctFill = parts.fillTotal ? Math.round(parts.fillRight / parts.fillTotal * 100) : 0;
+    const score = Math.round(right / total * 100);
+    const headline = score >= 90 ? '掌握得很稳' : (score >= 70 ? '基础不错，补上几个卡点' : (score >= 50 ? '还有几块需要回看' : '先把基础补起来'));
+    const sub = wrongs.length ? '错题已经记进「我的」，下面按概念给你配了一组相关练习。' : '18 题全部答对，试试下面的拓展练习。';
+    const weak = new Map();
+    wrongs.forEach(q => { const cid = primaryConcept(q); if (cid) weak.set(cid, (weak.get(cid) || 0) + 1); });
+    const weakList = [...weak.entries()].sort((a, b) => b[1] - a[1]);
+    const plan = buildRecommendPlan(s);
+    s.recPlan = plan;
+    let html = `<section class="result-head card fade">
+      <div class="result-over"><span class="result-tag">18 题诊断卷 · ${esc(s.grade)}</span><span class="small muted">选择 12 · 填空 6</span></div>
+      <div class="result-score">
+        <div class="score-big"><b>${right}</b><span>/ 18</span></div>
+        <div class="score-copy"><h2>${headline}</h2><p>${sub}</p></div>
+      </div>
+      <div class="result-parts">
+        <div><div class="spread"><span>选择题</span><b>${parts.choiceRight}/${parts.choiceTotal}</b></div><div class="part-prog"><i style="width:${pctChoice}%"></i></div></div>
+        <div><div class="spread"><span>填空题</span><b>${parts.fillRight}/${parts.fillTotal}</b></div><div class="part-prog"><i style="width:${pctFill}%"></i></div></div>
+      </div>
+    </section>
+    <div class="section-title"><h2>本卷错题</h2><span>${wrongs.length ? '按概念归类' : '没有错题'}</span></div>
+    <div class="weak-panel card">`;
+    if (wrongs.length) {
+      html += `<div class="weak-chips">` + weakList.slice(0, 6).map(([cid, n]) => {
+        const c = byId[cid] || {};
+        return `<span class="weak-chip"><b>${esc(c.name || '相关概念')}</b><i>${n} 题</i></span>`;
+      }).join('') + `</div><p class="small muted" style="margin:10px 0 0">共错 ${wrongs.length} 题。推荐练习会优先补这些概念，也会带上关键前置概念。</p>`;
+    } else {
+      html += `<div class="empty" style="padding:16px 8px">这一套没有错题，状态不错。</div>`;
+    }
+    html += `</div>
+    <div class="section-title"><h2>为你推荐</h2><span>${plan.length ? '按错题 · 共 ' + plan.length + ' 题' : '暂时没有更多题'}</span></div>`;
+    if (plan.length) {
+      html += `<div class="rec-panel card">`;
+      plan.forEach((item, i) => {
+        const q = item.q;
+        html += `<div class="rec-item">
+          <span class="rec-no">${i + 1}</span>
+          <div class="rec-body">
+            <div class="rec-tags"><span class="pill teal">${esc(item.conceptName || '相关概念')}</span><span class="pill">${diffName(q.difficulty)} · ${q.type === 'fill' ? '填空' : '选择'}</span></div>
+            <div class="rec-stem">${esc(q.stem)}</div>
+            <div class="rec-reason">${esc(item.reason || '')}</div>
+          </div>
+        </div>`;
+      });
+      html += `</div>`;
+    }
+    html += `${plan.length ? `<button class="btn primary block" id="btn-start-recs" style="margin-top:12px">开始练这 ${plan.length} 道推荐题</button>` : ''}
+      <div class="row result-actions">
+        <button class="btn ghost" id="btn-again-paper">再测一套 18 题</button>
+        <button class="btn ghost" id="btn-result-home">回首页</button>
+      </div>`;
+    main.innerHTML = html;
+    if (plan.length) {
+      const startBtn = $('#btn-start-recs');
+      if (startBtn) startBtn.addEventListener('click', () => startRecommendSession(s, plan));
+    }
+    const again = $('#btn-again-paper'); if (again) again.addEventListener('click', () => startDiagnostic(s.grade));
+    const home = $('#btn-result-home'); if (home) home.addEventListener('click', () => { session = null; nav('home'); });
+    window.scrollTo({ top: 0 });
+  }
+
   function renderSessionDone() {
-    const s = session; const total = s.list.length; const wrongList = s.list.filter(q => store.records.slice(-total).some(r => r.qid === q.id && !r.correct));
+    const s = session;
+    if (s.kind === 'diagnostic') { renderDiagnosticDone(s); return; }
+    const total = s.list.length; const right = s.answerLog ? s.answerLog.filter(x => x.correct).length : s.correct;
+    if (s.kind === 'recommend') {
+      main.innerHTML = `<div class="card fade result-simple" style="padding:22px 18px;margin-top:14px">
+        <div class="pill teal">推荐练习完成</div>
+        <h2 class="serif" style="margin:10px 0 4px">做了 ${total} 题，答对 ${right} 题</h2>
+        <p class="muted small" style="margin:0 0 14px">错题继续记在「我的」。如果还有没懂的概念，可以回去看知识点或再做一套诊断卷。</p>
+        <div class="row"><button class="btn primary" id="btn-again-paper">再测一套 18 题</button><button class="btn ghost" id="btn-go-map">看知识点</button></div>
+      </div>`;
+      $('#btn-again-paper').addEventListener('click', () => startDiagnostic(s.grade));
+      $('#btn-go-map').addEventListener('click', () => { session = null; nav('map'); });
+      window.scrollTo({ top: 0 });
+      return;
+    }
     main.innerHTML = `<div class="card fade" style="padding:22px 18px;margin-top:14px">
       <div class="pill teal">本轮完成</div>
-      <h2 class="serif" style="margin:10px 0 4px">做了 ${total} 题，答对 ${s.correct} 题</h2>
+      <h2 class="serif" style="margin:10px 0 4px">做了 ${total} 题，答对 ${right} 题</h2>
       <p class="muted small" style="margin:0 0 14px">错题已经记进「我的」；旁边的「知识点」里能看哪里还亮红灯。</p>
       <div class="row"><button class="btn primary" id="btn-again">再来一轮</button><button class="btn ghost" id="btn-go-map">看知识点</button></div>
     </div>`;
     $('#btn-again').addEventListener('click', () => startSession(s.grade, s.chapter));
     $('#btn-go-map').addEventListener('click', () => { session = null; nav('map'); });
+    window.scrollTo({ top: 0 });
   }
 
   /* ---------- 语音 ---------- */
@@ -1283,7 +1563,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     $('#cp-practice').addEventListener('click', () => {
       const pool = D.questions.filter(q => primaryConcept(q) === c.id || Object.keys(q.concepts || {}).includes(c.id));
       if (!pool.length) { toast('这个概念的题还在补'); return; }
-      session = { grade: c.grade, chapter: null, list: shuffle(pool).slice(0, 8), idx: 0, state: 'answering', selected: null, wrong: false, diag: null, reasoning: '', correct: 0 };
+      session = newSession({ kind: 'concept', grade: c.grade, chapter: null, list: shuffle(pool).slice(0, 8) });
       view = 'quiz'; nav('quiz');
     });
   }
@@ -2052,11 +2332,13 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   function renderMe() {
     const recs = store.records.slice().reverse();
     const total = recs.length; const right = recs.filter(r => r.correct).length;
+    const distinctWrong = quickWrongs().length;
     const stuck = Object.entries(store.mastery).filter(([, m]) => m.bad > 0).sort((a, b) => b[1].bad - a[1].bad).slice(0, 8);
     let html = `<div class="section-title"><h2>我的</h2><span>记录只存在这台设备</span></div>
-      <div class="stat-grid">
+      <div class="stat-grid four">
         <div class="stat card"><b>${total}</b><span>做过题次</span></div>
         <div class="stat card"><b>${total ? Math.round(right / total * 100) + '%' : '—'}</b><span>正确率</span></div>
+        <div class="stat card"><b>${distinctWrong}</b><span>错题</span></div>
         <div class="stat card"><b>${stuck.length}</b><span>卡点概念</span></div>
       </div>`;
     if (stuck.length) {
@@ -2100,7 +2382,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="section-title"><h2>更新</h2><span>内容自动更新，不用重装</span></div>
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">检查更新 / 强制刷新</button>
-        <div class="small muted" style="margin-top:8px">点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v40<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。</div>
+        <div class="small muted" style="margin-top:8px">点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v41<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。</div>
       </div>
       <div style="margin:16px 0 8px"><button class="btn ghost block" id="btn-clear">清空我的记录</button></div>`;
     main.innerHTML = html;
