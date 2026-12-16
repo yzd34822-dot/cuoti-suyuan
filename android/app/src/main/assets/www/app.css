@@ -740,3 +740,40 @@ body{
   .score-copy h2{font-size:17px}
   .result-head{padding:16px 14px 14px}
 }
+
+/* 竖式分数 */
+.frac{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;line-height:1;white-space:nowrap;margin:0 .22em;position:relative;top:-.06em;font-style:normal;font-weight:inherit}
+.frac .fnum{padding:0 .3em .1em;border-bottom:1.6px solid currentColor;min-width:.6em;text-align:center}
+.frac .fden{padding:.12em .3em 0;min-width:.6em;text-align:center}
+.q-stem .frac,.opt .frac,.q-feedback .frac,.slide-lines .frac,.rec-stem .frac,.lec-q .frac,.lec-lines .frac{font-size:.94em}
+.slide-formula .frac,.lec-formula .frac,.lec-formula-hero .frac{font-size:1em;margin:0 .1em}
+@media (max-width:390px){
+  .frac{margin:0 .16em}
+  .frac .fnum,.frac .fden{padding-left:.24em;padding-right:.24em}
+}
+
+/* 18 题交卷后的统一答案 */
+.ans-panel{padding:0;overflow:hidden;border-radius:18px;box-shadow:0 5px 18px rgba(35,55,110,.05)}
+.ans-item{padding:13px 14px;border-bottom:1px solid #eef3fa}
+.ans-item:last-child{border-bottom:0}
+.ans-item.ok{background:linear-gradient(90deg,rgba(18,128,95,.035),transparent 55%)}
+.ans-item.bad{background:linear-gradient(90deg,rgba(214,76,71,.04),transparent 55%)}
+.ans-top{display:flex;align-items:center;gap:7px;margin-bottom:6px}
+.ans-no{font-size:11px;font-weight:800;letter-spacing:.06em;color:#8b9ab0;font-variant-numeric:tabular-nums}
+.ans-mark{width:20px;height:20px;border-radius:7px;display:grid;place-items:center;font-size:12px;font-weight:800;color:#fff}
+.ans-item.ok .ans-mark{background:var(--ok)}
+.ans-item.bad .ans-mark{background:var(--bad)}
+.ans-tags{font-size:11px;color:var(--muted);margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ans-stem{font-size:14.5px;line-height:1.65;color:#223451;font-weight:600;white-space:pre-wrap}
+.ans-line{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:12.5px;line-height:1.55;color:var(--muted)}
+.ans-line b{font-weight:500;color:#36476a}
+.ans-item.bad .ans-line b:last-child{color:#a13a36}
+.ans-detail{margin-top:6px;font-size:12.5px;line-height:1.65;color:#4d5d78;background:#f7f9fd;border-radius:10px;padding:7px 10px}
+.ans-detail summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:12px;outline:none}
+.ans-detail>div{margin-top:6px}
+.ans-detail .frac{font-size:.95em}
+@media (max-width:390px){
+  .ans-item{padding:12px 12px}
+  .ans-stem{font-size:14px}
+  .ans-tags{font-size:10.5px}
+}

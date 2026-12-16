@@ -212,6 +212,22 @@ async function llmChat(system, user, model, maxTokens) {
 }
 const $ = (sel, root) => (root || document).querySelector(sel);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // 把题面/选项/解析里常见的 a/b 分式显示成竖式分数（不改答案判定）
+  const FRACTION_RE = /(\([^()]+\)|[A-Za-z0-9√π²³⁴°%.−-]+)\s*\/\s*(\([^()]+\)|[A-Za-z0-9√π²³⁴°%.−-]+)/g;
+  function mathHtml(text) {
+    const safe = esc(text);
+    return safe.replace(FRACTION_RE, (m, n, d) => {
+      const strip = x => {
+        x = x.trim();
+        if (x.length > 1 && x[0] === '(' && x[x.length - 1] === ')') x = x.slice(1, -1).trim();
+        return x;
+      };
+      n = strip(n); d = strip(d);
+      if (!n || !d) return m;
+      return `<span class="frac" role="math"><span class="fnum">${n}</span><span class="fden">${d}</span></span>`;
+    });
+  }
+
   const main = $('#main');
   let view = 'home';
   let session = null;
@@ -271,7 +287,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         <div class="hero-grid"></div>
         <div class="hero-kicker">知源 · 初中数学</div>
         <h1>先做一套 18 题，<br>再补你真正<em>没懂的地方</em>。</h1>
-        <p>选年级自动组卷：选择 12 题 + 填空 6 题。做完后，系统按你的错题推荐相关练习。</p>
+        <p>选年级自动组卷：选择 12 题 + 填空 6 题。做完后统一批改，并按错题推荐相关练习。</p>
         <div class="hero-foot"><span>人教版 · 七上到九下</span><span>${D.questions.length} 道题</span><span>${D.concepts.length} 个概念</span></div>
       </section>
       <div class="section-title home-sec">
@@ -306,7 +322,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="howto card">
         <div class="spread"><b class="serif">这一套怎么用</b><span class="small muted">约 20–25 分钟</span></div>
         <ol>
-          <li><b>先测</b>：选年级，自动出 18 题（选择 12 + 填空 6）。</li>
+          <li><b>先测</b>：选年级，自动出 18 题（选择 12 + 填空 6），全部做完统一批改。</li>
           <li><b>看错题</b>：做完统计正确率，并把错题按概念归类。</li>
           <li><b>再推荐</b>：根据错题和前置概念，生成一组相关练习。</li>
         </ol>
@@ -426,7 +442,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     session = newSession({ kind: 'diagnostic', grade, list });
     view = 'quiz'; nav('quiz'); stopTTS();
     window.scrollTo({ top: 0 });
-    toast('已生成 18 题：选择 12 题 + 填空 6 题');
+    toast('已生成 18 题：选择 12 + 填空 6，做完统一批改');
   }
 
   function startSession(grade, chapter, diff) {
@@ -500,7 +516,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
           <span class="pill">${diffName(q.difficulty)} · ${isFill ? '填空' : '选择'}</span>
           ${srcPill}
         </div>
-        <div class="q-stem">${esc(q.stem)}</div>`;
+        <div class="q-stem">${mathHtml(q.stem)}</div>`;
     if (isFill) {
       html += `<div class="fill-box"><input id="fill-input" class="fill-input" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="在这里填答案（如 x=2 或 3/4）" value="${esc(session.fillText || '')}" ${answered ? 'disabled' : ''}></div>`;
     } else {
@@ -514,7 +530,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
           else if (k === session.selected) cls += ' wrong';
         }
         html += `<button class="${cls}" data-opt="${k}" ${answered ? 'disabled' : ''}>
-          <span class="k">${k}</span><span>${esc(o)}</span></button>`;
+          <span class="k">${k}</span><span>${mathHtml(o)}</span></button>`;
       });
       html += `</div>`;
     }
@@ -526,11 +542,11 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         <button class="btn ghost" id="btn-dunno">这题我不会</button>
       </div>`;
     } else if (session.state === 'revealed') {
-      html += `<div class="q-feedback ok"><b>✅ 答对了！</b><span class="ex">你的答案：${esc(userAns || '—')}</span><span class="ex">${esc(q.explain || '')}</span></div>
+      html += `<div class="q-feedback ok"><b>✅ 答对了！</b><span class="ex">你的答案：${esc(userAns || '—')}</span><span class="ex">${mathHtml(q.explain || '')}</span></div>
         <div class="q-actions"><button class="btn primary block" id="btn-next">${isLast ? '看本次结果' : '下一题'}</button></div>`;
     } else if (session.state === 'wrong') {
-      const head = userAns ? `✗ 答错了 · 正确答案是 ${esc(q.answer)}` : `没关系 · 正确答案是 ${esc(q.answer)}`;
-      html += `<div class="q-feedback bad"><b>${head}</b><span class="ex">你的答案：${esc(userAns || '（没作答）')}</span><span class="ex">${esc(q.explain || '')}</span></div>`;
+      const head = userAns ? `✗ 答错了 · 正确答案是 ${mathHtml(q.answer)}` : `没关系 · 正确答案是 ${mathHtml(q.answer)}`;
+      html += `<div class="q-feedback bad"><b>${head}</b><span class="ex">你的答案：${esc(userAns || '（没作答）')}</span><span class="ex">${mathHtml(q.explain || '')}</span></div>`;
       if (session.explainData) {
         const ex = session.explainData;
         const pages = (ex.pages && ex.pages.length) ? ex.pages : [{ tag: '讲解', title: '这道题怎么想', lines: [ex.summary || ''].filter(Boolean), formula: '' }];
@@ -541,9 +557,9 @@ const $ = (sel, root) => (root || document).querySelector(sel);
           ${ex.summary ? `<p class="ex-sum">${esc(ex.summary)}</p>` : ''}
           <div class="slide-card">
             <div class="slide-head"><span class="slide-tag">${esc(pg.tag || '讲解')}</span><span class="slide-num">第 ${si + 1} / ${pages.length} 页</span></div>
-            ${pg.title ? `<h3 class="slide-title">${esc(pg.title)}</h3>` : ''}
-            ${(pg.lines && pg.lines.length) ? `<div class="slide-lines">` + pg.lines.map(l => `<p>${esc(l)}</p>`).join('') + `</div>` : ''}
-            ${pg.formula ? `<div class="slide-formula">${esc(pg.formula)}</div>` : ''}
+            ${pg.title ? `<h3 class="slide-title">${mathHtml(pg.title)}</h3>` : ''}
+            ${(pg.lines && pg.lines.length) ? `<div class="slide-lines">` + pg.lines.map(l => `<p>${mathHtml(l)}</p>`).join('') + `</div>` : ''}
+            ${pg.formula ? `<div class="slide-formula">${mathHtml(pg.formula)}</div>` : ''}
           </div>
           <div class="slide-nav">
             <button class="btn ghost small" id="slide-prev" ${si === 0 ? 'disabled' : ''}>‹ 上一页</button>
@@ -596,8 +612,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         </div>`;
       }
     } else if (session.state === 'loading') {
-      const head = userAns ? `✗ 答错了 · 正确答案是 ${esc(q.answer)}` : `没关系 · 正确答案是 ${esc(q.answer)}`;
-      html += `<div class="q-feedback bad"><b>${head}</b><span class="ex">你的答案：${esc(userAns || '（没作答）')}</span><span class="ex">${esc(q.explain || '')}</span></div>
+      const head = userAns ? `✗ 答错了 · 正确答案是 ${mathHtml(q.answer)}` : `没关系 · 正确答案是 ${mathHtml(q.answer)}`;
+      html += `<div class="q-feedback bad"><b>${head}</b><span class="ex">你的答案：${esc(userAns || '（没作答）')}</span><span class="ex">${mathHtml(q.explain || '')}</span></div>
         <div class="loading"><span class="dotsp"><i></i><i></i><i></i></span> AI 正在读你的思路，顺着概念图往上找卡点…</div>`;
     } else if (session.state === 'diagnosed') {
       html += renderDiag(q, session.diag);
@@ -676,7 +692,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     session.recIdx = store.records.length;
     store.records.push({ qid: q.id, correct: ok, ts: Date.now() });
     if (!session.answerLog) session.answerLog = [];
-    session.answerLog.push({ qid: q.id, correct: ok, ts: Date.now() });
+    const stuAns = q.type === 'fill' ? (session.fillText || '') : (session.selected || '');
+    session.answerLog.push({ qid: q.id, correct: ok, ts: Date.now(), input: stuAns });
     const cid = primaryConcept(q);
     if (ok) {
       const m = store.mastery[cid] || (store.mastery[cid] = { ok: 0, bad: 0 });
@@ -684,6 +701,10 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     }
     saveStore(store);
     session.state = ok ? 'revealed' : 'wrong';
+    if (session.kind === 'diagnostic') {
+      goNext();
+      return;
+    }
     renderQuiz();
   }
 
@@ -788,7 +809,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="review">📖 <b>回去看：</b>${esc(d.reviewRef || c.ref || '')}${d.why ? `<br><span>${esc(d.why)}</span>` : ''}</div>
       ${d.hint ? `<div class="hint"><b>提示：</b>${esc(d.hint)}</div>` : ''}
       ${d.followup ? `<div class="hint" style="margin-top:6px"><b>想一想：</b>${esc(d.followup)}</div>` : ''}
-      <div class="small muted" style="margin-top:10px">本题正确答案：<b>${esc(q.answer)}</b> · ${esc(q.explain || '')}</div>
+      <div class="small muted" style="margin-top:10px">本题正确答案：<b>${mathHtml(q.answer)}</b> · ${mathHtml(q.explain || '')}</div>
       ${d.fallback ? `<div class="ai-note">AI 分诊离线，已按概念权重给出估计</div>` : ''}
     </div>`;
     return html;
@@ -1126,6 +1147,16 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     window.scrollTo({ top: 0 });
   }
 
+  function answerDisplay(q, val) {
+    if (val == null || String(val).trim() === '') return '（未作答）';
+    const v = String(val).trim();
+    if (q.type === 'choice') {
+      const k = 'ABCD'.indexOf(v.toUpperCase());
+      if (k >= 0 && q.options && q.options[k] != null) return v.toUpperCase() + '．' + q.options[k];
+    }
+    return v;
+  }
+
   function renderDiagnosticDone(s) {
     const wrongs = sessionWrongQuestions(s);
     const total = s.list.length;
@@ -1157,6 +1188,18 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         <div><div class="spread"><span>填空题</span><b>${parts.fillRight}/${parts.fillTotal}</b></div><div class="part-prog"><i style="width:${pctFill}%"></i></div></div>
       </div>
     </section>
+    <div class="section-title"><h2>本卷答案</h2><span>统一批改 · 对 ${right} 题，错 ${wrongs.length} 题</span></div>
+    <div class="ans-panel card">${s.list.map((q, i) => {
+      const rec = (s.answerLog || []).find(x => x.qid === q.id) || {};
+      const ok = !!rec.correct;
+      const c = byId[primaryConcept(q)] || {};
+      return `<div class="ans-item ${ok ? 'ok' : 'bad'}">
+        <div class="ans-top"><span class="ans-no">${String(i + 1).padStart(2, '0')}</span><span class="ans-mark">${ok ? '✓' : '✗'}</span><span class="ans-tags">${esc(c.chapter || '')} · ${diffName(q.difficulty)} · ${q.type === 'fill' ? '填空' : '选择'}</span></div>
+        <div class="ans-stem">${mathHtml(q.stem)}</div>
+        <div class="ans-line"><span>你的答案：<b>${mathHtml(answerDisplay(q, rec.input))}</b></span><span>正确答案：<b>${mathHtml(answerDisplay(q, q.answer))}</b></span></div>
+        ${q.explain ? `<details class="ans-detail"><summary>看解析</summary><div>${mathHtml(q.explain)}</div></details>` : ''}
+      </div>`;
+    }).join('')}</div>
     <div class="section-title"><h2>本卷错题</h2><span>${wrongs.length ? '按概念归类' : '没有错题'}</span></div>
     <div class="weak-panel card">`;
     if (wrongs.length) {
@@ -1177,7 +1220,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
           <span class="rec-no">${i + 1}</span>
           <div class="rec-body">
             <div class="rec-tags"><span class="pill teal">${esc(item.conceptName || '相关概念')}</span><span class="pill">${diffName(q.difficulty)} · ${q.type === 'fill' ? '填空' : '选择'}</span></div>
-            <div class="rec-stem">${esc(q.stem)}</div>
+            <div class="rec-stem">${mathHtml(q.stem)}</div>
             <div class="rec-reason">${esc(item.reason || '')}</div>
           </div>
         </div>`;
@@ -2045,7 +2088,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   }
   function lecLinesHtml(lines) {
     if (!lines || !lines.length) return '';
-    return `<div class="lec-lines">` + lines.map(l => `<p>${esc(l)}</p>`).join('') + `</div>`;
+    return `<div class="lec-lines">` + lines.map(l => `<p>${mathHtml(l)}</p>`).join('') + `</div>`;
   }
   function lecFormulaHtml(f) { return f ? `<div class="lec-formula">${esc(f)}</div>` : ''; }
   function lecSlideBody(s) {
@@ -2062,7 +2105,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     if (s.layout === 'cards') {
       body = (s.lead ? `<p class="lec-lead">${esc(s.lead)}</p>` : '') + lecCardsHtml(s.cards) + lecLinesHtml(s.lines) + lecFormulaHtml(s.formula);
     } else if (s.layout === 'formula') {
-      body = (s.lead ? `<p class="lec-lead">${esc(s.lead)}</p>` : '') + (s.formula ? `<div class="lec-formula-hero">${esc(s.formula)}</div>` : '') + lecCardsHtml(s.cards) + lecLinesHtml(s.lines);
+      body = (s.lead ? `<p class="lec-lead">${esc(s.lead)}</p>` : '') + (s.formula ? `<div class="lec-formula-hero">${mathHtml(s.formula)}</div>` : '') + lecCardsHtml(s.cards) + lecLinesHtml(s.lines);
       if (!s.formula) body += lecFormulaHtml(s.formula);
     } else if (s.layout === 'flow') {
       const steps = s.steps || [];
@@ -2070,7 +2113,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         `<div class="lec-flow">` + steps.map((st, i) => `<div class="lec-flow-item"><span class="lec-num">${i + 1}</span><div class="lec-flow-text"><b>${esc(st.title || '')}</b>${st.body ? `<span>${esc(st.body)}</span>` : ''}</div></div>`).join('') + `</div>` + lecFormulaHtml(s.formula) + lecLinesHtml(s.lines);
     } else if (s.layout === 'example') {
       body = (s.lead ? `<p class="lec-lead">${esc(s.lead)}</p>` : '') +
-        ((s.lines && s.lines.length) ? `<div class="lec-problem">${s.lines.map(l => `<p>${esc(l)}</p>`).join('')}</div>` : '') +
+        ((s.lines && s.lines.length) ? `<div class="lec-problem">${s.lines.map(l => `<p>${mathHtml(l)}</p>`).join('')}</div>` : '') +
         ((s.steps && s.steps.length) ? `<div class="lec-flow lec-solution">` + s.steps.map((st, i) => `<div class="lec-flow-item"><span class="lec-num">${i + 1}</span><div class="lec-flow-text"><b>${esc(st.title || '')}</b>${st.body ? `<span>${esc(st.body)}</span>` : ''}</div></div>`).join('') + `</div>` : '') +
         lecFormulaHtml(s.formula);
     } else if (s.layout === 'compare' || s.layout === 'split') {
@@ -2155,13 +2198,13 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       return `<div class="lec-stage is-quiz" id="cr-slide"><div class="lec-fit">
         <div class="lec-stage-head"><span class="lec-tag">${esc(s.tag || '随堂练')}</span><span class="lec-page">${idx + 1} / ${lecture.slides.length}</span></div>
         ${s.title ? `<h2 class="lec-title">${esc(s.title)}</h2>` : ''}
-        <div class="lec-q">${esc(s.question)}</div>
+        <div class="lec-q">${mathHtml(s.question)}</div>
         <div class="q-opts">` + s.options.map((o, i) => {
         const k = 'ABCD'[i]; let cls = 'opt';
         if (ans) { if (k === s.answer) cls += ' right'; else if (k === ans.sel) cls += ' wrong'; }
-        return `<button class="${cls}" data-quiz-opt="${k}" ${ans ? 'disabled' : ''}><span class="k">${k}</span><span>${esc(o)}</span></button>`;
+        return `<button class="${cls}" data-quiz-opt="${k}" ${ans ? 'disabled' : ''}><span class="k">${k}</span><span>${mathHtml(o)}</span></button>`;
       }).join('') + `</div>
-        ${ans ? `<div class="lec-explain ${ans.ok ? 'ok' : 'bad'}"><b>${ans.ok ? '✓ 答对了' : '✗ 正确答案是 ' + esc(s.answer)}</b>${s.explain ? `<span>${esc(s.explain)}</span>` : ''}</div>` : ''}
+        ${ans ? `<div class="lec-explain ${ans.ok ? 'ok' : 'bad'}"><b>${ans.ok ? '✓ 答对了' : '✗ 正确答案是 ' + mathHtml(s.answer)}</b>${s.explain ? `<span>${mathHtml(s.explain)}</span>` : ''}</div>` : ''}
       </div></div>`;
     }
     const isCover = s.layout === 'cover';
@@ -2375,7 +2418,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       const diagC = r.diag && byId[r.diag];
       html += `<div class="hist-item">
         <span class="h-mark ${r.correct ? 'ok' : 'bad'}">${r.correct ? '✓' : '✗'}</span>
-        <div class="h-body"><div class="h-stem">${esc(q.stem)}</div>
+        <div class="h-body"><div class="h-stem">${mathHtml(q.stem)}</div>
         <div class="h-sub">${esc(q.grade)}${diagC ? ' · 卡在：' + esc(diagC.name) : ''}${r.reasoning ? ' · 说过思路' : ''}</div></div>
       </div>`;
     });
@@ -2384,8 +2427,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">${IS_LOCAL_APP ? '重新加载页面' : '检查更新 / 强制刷新'}</button>
         <div class="small muted" style="margin-top:8px">${IS_LOCAL_APP
-          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v43<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
-          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v43<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
+          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v44<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
+          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v44<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
       </div>
       <div style="margin:16px 0 8px"><button class="btn ghost block" id="btn-clear">清空我的记录</button></div>`;
     main.innerHTML = html;
