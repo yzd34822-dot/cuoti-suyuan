@@ -276,8 +276,17 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) webView.goBack();
-        else super.onBackPressed();
+        if (webView == null) { super.onBackPressed(); return; }
+        webView.evaluateJavascript(
+                "(function(){try{return !!(window.handleAppBack && window.handleAppBack());}catch(e){return false;}})()",
+                new ValueCallback<String>() {
+                    @Override
+                    public void onReceiveValue(String value) {
+                        if ("true".equals(value)) return;
+                        if (webView != null && webView.canGoBack()) webView.goBack();
+                        else finish();
+                    }
+                });
     }
 
     @Override

@@ -2562,8 +2562,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">${IS_LOCAL_APP ? '重新加载页面' : '检查更新 / 强制刷新'}</button>
         <div class="small muted" style="margin-top:8px">${IS_LOCAL_APP
-          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v45<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
-          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v45<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
+          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v46<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
+          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v46<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
       </div>
       <div style="margin:16px 0 8px"><button class="btn ghost block" id="btn-clear">清空我的记录</button></div>`;
     main.innerHTML = html;
@@ -2628,6 +2628,30 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       });
     }
   }
+
+  function handleAppBack() {
+    const legal = document.querySelector('.legal-mask');
+    if (legal) {
+      const c = legal.querySelector('[data-close-legal]');
+      if (c) c.click(); else legal.remove();
+      return true;
+    }
+    const aiMask = document.querySelector('.ai-consent-mask');
+    if (aiMask) {
+      const no = aiMask.querySelector('#ai-consent-no');
+      if (no) no.click(); else aiMask.remove();
+      return true;
+    }
+    if (document.getElementById('consent-mask')) return false;
+    if (sheetOpen) { hideSheet(); return true; }
+    if (view === 'lecture') { lectureBack(); return true; }
+    if (view === 'quiz') { session = null; nav('home'); return true; }
+    if (view === 'photo') { resetPhoto(); nav('home'); return true; }
+    if (view === 'concept') { nav('map'); return true; }
+    if (view === 'map' || view === 'me') { nav('home'); return true; }
+    return false;
+  }
+  window.handleAppBack = handleAppBack;
 
   /* ---------- 启动 ---------- */
   document.querySelectorAll('[data-nav]').forEach(b => b.addEventListener('click', () => nav(b.dataset.nav)));
