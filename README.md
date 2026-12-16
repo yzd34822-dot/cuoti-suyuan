@@ -50,3 +50,4 @@ https://yzd34822-dot.github.io/cuoti-suyuan/
 - WebView 使用同源新路径 `/cuoti-suyuan-local/` 拦截到 APK assets，保留原 `localStorage` 记录，避开旧 Service Worker 缓存
 - 本地模式跳过 Service Worker；AI 讲解/拍照批改仍需联网
 - 更新内容：安装新版 APK
+- 从旧 debug 测试版首次升级可能需要先卸载旧版；本版起使用固定发布签名，后续可直接覆盖升级
