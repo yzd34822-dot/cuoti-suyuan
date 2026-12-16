@@ -32,6 +32,7 @@
   function diffName(d) { d = +d || 1; return d >= 3 ? '难' : (d === 2 ? '中等' : '简单'); }
 
   const IS_MINE_APP = /CuotiMine/.test(navigator.userAgent || '');
+  const IS_LOCAL_APP = /CuotiLocal\/1\.0/.test(navigator.userAgent || '') || /[?&]native=1(?:&|$)/.test(location.search);
 const TTS_URL = 'https://cantogo-hk.netlify.app/api/tts';
 let ttsOn = true;
 try { if (localStorage.getItem('cuoti.tts') === '0') ttsOn = false; } catch (e) {}
@@ -2379,10 +2380,12 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       </div>`;
     });
     html += `</div>
-      <div class="section-title"><h2>更新</h2><span>内容自动更新，不用重装</span></div>
+      <div class="section-title"><h2>更新</h2><span>${IS_LOCAL_APP ? '内置题库 · 离线可用' : '内容自动更新，不用重装'}</span></div>
       <div class="card" style="padding:13px 15px 14px">
-        <button class="btn primary block" id="btnForceUpdate">检查更新 / 强制刷新</button>
-        <div class="small muted" style="margin-top:8px">点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v42<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。</div>
+        <button class="btn primary block" id="btnForceUpdate">${IS_LOCAL_APP ? '重新加载页面' : '检查更新 / 强制刷新'}</button>
+        <div class="small muted" style="margin-top:8px">${IS_LOCAL_APP
+          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v43<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
+          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v43<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
       </div>
       <div style="margin:16px 0 8px"><button class="btn ghost block" id="btn-clear">清空我的记录</button></div>`;
     main.innerHTML = html;
@@ -2445,7 +2448,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   killHud();
 
   // Service worker
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !IS_LOCAL_APP) {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
   }
 })();

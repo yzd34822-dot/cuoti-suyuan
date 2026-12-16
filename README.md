@@ -44,3 +44,9 @@ https://yzd34822-dot.github.io/cuoti-suyuan/
 ## 已知限制
 - AI 诊断偶尔会指到相邻/更上层的概念（可多点几次/看概念图自己判断）
 - 需要联网调用 AI；离线时退回本地按概念权重估计
+
+## 本地 APK（v43）
+- `android/app/src/main/assets/www/` 内置网页、题库、课件、图标；启动直接读本地资源，不再先请求 GitHub Pages
+- WebView 使用同源新路径 `/cuoti-suyuan-local/` 拦截到 APK assets，保留原 `localStorage` 记录，避开旧 Service Worker 缓存
+- 本地模式跳过 Service Worker；AI 讲解/拍照批改仍需联网
+- 更新内容：安装新版 APK

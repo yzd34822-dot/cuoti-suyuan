@@ -16,12 +16,21 @@ import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import java.io.IOException;
+import java.io.InputStream;
+
 public class MainActivity extends Activity {
-    private static final String START_URL = "https://yzd34822-dot.github.io/cuoti-suyuan/";
+    // 使用同源的新路径加载 APK 内资源：保持 localStorage 记录不丢，
+    // 同时避开旧版 GitHub Pages Service Worker 的缓存控制。
+    private static final String START_URL = "https://yzd34822-dot.github.io/cuoti-suyuan-local/index.html";
+    private static final String LOCAL_HOST = "yzd34822-dot.github.io";
+    private static final String LOCAL_PATH_PREFIX = "/cuoti-suyuan-local/";
     private WebView webView;
     private ValueCallback<Uri[]> fileCallback;
     private boolean keyChecked = false;
@@ -56,9 +65,10 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         CharSequence ua0 = s.getUserAgentString();
         boolean mineApp = BuildConfig.DS_KEY != null && BuildConfig.DS_KEY.length() > 10;
-        s.setUserAgentString(ua0 + (mineApp ? " CuotiMine/1.0" : " CuotiApp/1.0"));
+        s.setUserAgentString(ua0 + (mineApp ? " CuotiMine/1.0 CuotiLocal/1.0" : " CuotiApp/1.0 CuotiLocal/1.0"));
 
         webView.addJavascriptInterface(new NativeBridge(), "CuotiNative");
+        webView.setBackgroundColor(0xFFF3F6FB);
 
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -87,6 +97,27 @@ public class MainActivity extends Activity {
         });
 
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                try {
+                    Uri uri = request.getUrl();
+                    if (uri == null || !LOCAL_HOST.equals(uri.getHost())) return null;
+                    String path = uri.getPath();
+                    if (path == null) return null;
+                    if (LOCAL_PATH_PREFIX.equals(path)) path = LOCAL_PATH_PREFIX + "index.html";
+                    if (!path.startsWith(LOCAL_PATH_PREFIX)) return null;
+                    String assetPath = "www/" + path.substring(LOCAL_PATH_PREFIX.length());
+                    if (assetPath.contains("..")) return null;
+                    InputStream in = getAssets().open(assetPath);
+                    String mime = mimeType(assetPath);
+                    String encoding = (mime.startsWith("text/") || mime.contains("javascript")
+                            || mime.contains("json") || mime.contains("svg")) ? "utf-8" : null;
+                    return new WebResourceResponse(mime, encoding, in);
+                } catch (IOException e) {
+                    return null;
+                }
+            }
+
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
@@ -145,6 +176,21 @@ public class MainActivity extends Activity {
     private void exitClassroom() {
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         applyImmersive(false);
+    }
+
+    private static String mimeType(String path) {
+        String p = path.toLowerCase();
+        if (p.endsWith(".html")) return "text/html";
+        if (p.endsWith(".js")) return "application/javascript";
+        if (p.endsWith(".css")) return "text/css";
+        if (p.endsWith(".json") || p.endsWith(".webmanifest")) return "application/json";
+        if (p.endsWith(".svg")) return "image/svg+xml";
+        if (p.endsWith(".png")) return "image/png";
+        if (p.endsWith(".jpg") || p.endsWith(".jpeg")) return "image/jpeg";
+        if (p.endsWith(".webp")) return "image/webp";
+        if (p.endsWith(".woff2")) return "font/woff2";
+        if (p.endsWith(".ttf")) return "font/ttf";
+        return "application/octet-stream";
     }
 
     private class NativeBridge {
