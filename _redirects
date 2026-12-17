@@ -1,2 +1,3 @@
 /api/translate  /.netlify/functions/translate  200
 /api/tts        /.netlify/functions/tts        200
+/api/xf-auth    /.netlify/functions/xf-auth    200
