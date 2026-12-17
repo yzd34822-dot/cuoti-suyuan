@@ -39,7 +39,11 @@
 const TTS_URL = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/tts';
 let ttsOn = true;
 try { if (localStorage.getItem('cuoti.tts') === '0') ttsOn = false; } catch (e) {}
-let ttsQueue = [], ttsToken = 0, ttsAudio = null, ttsCancel = null, ttsRate = 1;
+let ttsQueue = [], ttsToken = 0, ttsAudio = null, ttsCancel = null, ttsRate = 1.25;
+try {
+  const savedRate = parseFloat(localStorage.getItem('cuoti.ttsRate') || '');
+  if ([0.8, 1, 1.25, 1.5, 1.75].includes(savedRate)) ttsRate = savedRate;
+} catch (e) {}
 function stopTTS() {
   ttsToken++; ttsQueue = [];
   if (ttsCancel) { try { ttsCancel(); } catch (e) {} ttsCancel = null; }
@@ -91,13 +95,21 @@ async function speakText(text, onDone) {
   lastSpokenText = text;
   const segs = splitForTts(clean, 140);
   const token = ++ttsToken;
+  const loadSeg = i => fetch(TTS_URL + '?lang=zh&text=' + encodeURIComponent(segs[i])).then(async r => {
+    if (!r.ok) throw new Error('TTS HTTP ' + r.status);
+    return await r.blob();
+  });
+  let nextBlob = loadSeg(0);
+  nextBlob.catch(() => {});
   for (let i = 0; i < segs.length; i++) {
     if (token !== ttsToken) return;
     try {
-      const r = await fetch(TTS_URL + '?lang=zh&text=' + encodeURIComponent(segs[i]));
-      if (!r.ok) throw new Error('TTS HTTP ' + r.status);
-      const blob = await r.blob();
+      const blob = await nextBlob;
       if (token !== ttsToken) return;
+      // 当前段播放时提前取下一段，减少每段之间的等待。
+      const following = i + 1 < segs.length ? loadSeg(i + 1) : null;
+      if (following) following.catch(() => {});
+      nextBlob = following;
       const url = URL.createObjectURL(blob);
       if (token !== ttsToken) { URL.revokeObjectURL(url); return; }
       await new Promise((res, rej) => {
@@ -2556,8 +2568,9 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     });
     const chatClose = root.querySelector('#cr-chat-close'); if (chatClose) chatClose.addEventListener('click', () => { lecture.chatOpen = false; renderLecture(); });
     const speed = root.querySelector('#cr-speed'); if (speed) speed.addEventListener('click', () => {
-      const rates = [0.8, 1, 1.2, 1.5];
+      const rates = [0.8, 1, 1.25, 1.5, 1.75];
       const i = rates.indexOf(ttsRate); ttsRate = rates[(i + 1) % rates.length];
+      try { localStorage.setItem('cuoti.ttsRate', String(ttsRate)); } catch (e) {}
       speed.textContent = String(ttsRate).replace(/^0\./, '.') + 'x';
       if (lecture.speaking) { stopTTS(); lecture.speaking = false; lecturePlay(); }
     });
@@ -2650,8 +2663,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">${IS_LOCAL_APP ? '重新加载页面' : '检查更新 / 强制刷新'}</button>
         <div class="small muted" style="margin-top:8px">${IS_LOCAL_APP
-          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v50<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
-          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v50<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
+          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v51<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
+          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v51<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
       </div>
       <div class="section-title"><h2>隐私与协议</h2><span>同意记录只在本机</span></div>
       <div class="card" style="padding:12px 14px">
