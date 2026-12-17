@@ -31,7 +31,7 @@ https://yzd34822-dot.github.io/cuoti-suyuan/
 
 ## 技术
 - 纯前端 PWA（vanilla JS），Service Worker 离线
-- 自有接口：`netlify/functions/translate.mjs`（AI/OCR）与 `tts.mjs`（朗读，腾讯云 + Edge 回退）；`_redirects` 把 `/api/*` 映射到函数
+- 自有接口：`netlify/functions/translate.mjs`（AI/OCR）、`tts.mjs`（朗读，Google 优先，失败回退有道/Edge）和 `xf-auth.mjs`（讯飞语音鉴权）；`_redirects` 把 `/api/*` 映射到函数
 - 接口稳定地址：`https://cuoti-api--cuoti-suyuan.netlify.app`（Netlify 生产部署被账号限制，用 `netlify deploy --alias cuoti-api` 更新这个别名；不要改别名）
 - 模型 glm-4-flash / glm-4v-flash；数据脚本在 `gen/`（可复现：gen_data → fix_questions → audit → build_data）
 
@@ -89,3 +89,9 @@ https://yzd34822-dot.github.io/cuoti-suyuan/
 - 说明：智谱 Key 目前仍在 Vercel 敏感环境变量里，无法导出；AI 接口已换成知源自有函数并限流，但上游仍转发到旧 Vercel 部署。等拿到自有的智谱 Key 后，只需在 Netlify 设置 `ZHIPU_KEY` 即可完全独立
 - Android：关闭 `usesCleartextTraffic`、`allowBackup`、WebView 文件/内容访问和混合内容；网络仅允许 HTTPS
 - 隐私入口补回“我的 → 隐私与协议”：可重新查看协议、撤回同意、清除全部本地数据、打开 GitHub Issues 反馈；协议文本同步更新
+
+## v50 去掉腾讯云依赖
+- 讯飞语音鉴权从腾讯云 SCF 迁到知源自己的 Netlify 函数，不再依赖腾讯云
+- 朗读改用 Google 语音合成（失败回退有道语音/Edge），不再调用腾讯云 TTS
+- AI/OCR 仍走知源自有 Netlify 函数，上游智谱 Key 仍在旧 Vercel 敏感变量中，待拿到自有 Key 后彻底切换
+- 腾讯云账号里旧的 `cuoti-xf-auth` 函数不再使用，不需要再为知源充值；旧账号欠费/注销由你自行处理

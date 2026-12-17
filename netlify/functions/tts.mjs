@@ -61,6 +61,31 @@ async function edgeTts(text, lang) {
   return buf;
 }
 
+async function googleTts(text, lang) {
+  const tl = lang === 'zh' ? 'zh-CN' : 'zh-HK';
+  const u = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' + tl + '&q=' + encodeURIComponent(text);
+  const r = await fetch(u, {
+    headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36' },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!r.ok) throw new Error('google tts ' + r.status);
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (buf.length < 400) throw new Error('empty google audio');
+  return buf;
+}
+
+async function youdaoTts(text) {
+  const u = 'https://dict.youdao.com/dictvoice?audio=' + encodeURIComponent(text) + '&le=zh';
+  const r = await fetch(u, {
+    headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36' },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!r.ok) throw new Error('youdao tts ' + r.status);
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (buf.length < 400) throw new Error('empty youdao audio');
+  return buf;
+}
+
 export default async function handler(req) {
   const g = guard(req, { name: 'tts', method: 'GET', perMinute: 60, perDay: 1000 });
   if (g.response) return g.response;
@@ -71,20 +96,37 @@ export default async function handler(req) {
   const rate = Math.max(-60, Math.min(120, parseInt(q.get('rate') || '0', 10) || 0));
   const speak = cnDigits(text);
 
-  try {
-    const speed = Math.max(-2, Math.min(2, Math.round(rate / 50)));
-    const audio = await tencentTts(speak, speed, lang === 'zh' ? VOICE_ZH : VOICE_YUE);
-    return new Response(audio, {
-      headers: { ...g.headers, 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=86400' },
-    });
-  } catch (e) {
+  const provider = String(q.get('provider') || process.env.TTS_PROVIDER || '').toLowerCase();
+  const noTencent = provider === 'google' || provider === 'youdao' || provider === 'edge' || process.env.TTS_NO_TENCENT === '1';
+  if (provider !== 'edge') {
     try {
-      const audio = await edgeTts(speak, lang);
+      const audio = await googleTts(speak, lang);
       return new Response(audio, {
         headers: { ...g.headers, 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=86400' },
       });
-    } catch (e2) {
-      return json({ error: { code: 'TTS_FAILED', message: '朗读暂时不可用，请稍后再试' } }, 502, g.headers);
-    }
+    } catch (e) {}
+    try {
+      const audio = await youdaoTts(speak);
+      return new Response(audio, {
+        headers: { ...g.headers, 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=86400' },
+      });
+    } catch (e) {}
+  }
+  if (!noTencent && provider !== 'edge') {
+    try {
+      const speed = Math.max(-2, Math.min(2, Math.round(rate / 50)));
+      const audio = await tencentTts(speak, speed, lang === 'zh' ? VOICE_ZH : VOICE_YUE);
+      return new Response(audio, {
+        headers: { ...g.headers, 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=86400' },
+      });
+    } catch (e) {}
+  }
+  try {
+    const audio = await edgeTts(speak, lang);
+    return new Response(audio, {
+      headers: { ...g.headers, 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=86400' },
+    });
+  } catch (e2) {
+    return json({ error: { code: 'TTS_FAILED', message: '朗读暂时不可用，请稍后再试' } }, 502, g.headers);
   }
 }
