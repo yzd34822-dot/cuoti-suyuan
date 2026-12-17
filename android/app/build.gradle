@@ -3,6 +3,8 @@ plugins {
 }
 
 
+def dsKey = System.getenv("CUOTI_DS_KEY") ?: ""
+
 android {
     namespace 'com.cuoti.suyuan'
     compileSdk 35
@@ -26,7 +28,7 @@ android {
             dimension "dist"
             applicationId "com.cuoti.suyuan.mine"
             resValue "string", "app_name", "知源 Pro"
-            buildConfigField "String", "DS_KEY", "\"\""
+            buildConfigField "String", "DS_KEY", "\"${dsKey}\"""
         }
     }
 
