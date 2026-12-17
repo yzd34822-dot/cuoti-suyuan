@@ -29,7 +29,6 @@ jobs:
           echo "$CUOTI_KEYSTORE_BASE64" | base64 -d > android/app/cuoti-release.p12
       - name: Build both flavors (stable release signing)
         env:
-          CUOTI_DS_KEY: ${{ secrets.CUOTI_DS_KEY }}
           CUOTI_KEYSTORE_PATH: cuoti-release.p12
           CUOTI_KEYSTORE_PASSWORD: ${{ secrets.CUOTI_KEYSTORE_PASSWORD }}
           CUOTI_KEY_ALIAS: cuoti

@@ -98,6 +98,22 @@ export default async function handler(req) {
 
   const provider = String(q.get('provider') || process.env.TTS_PROVIDER || '').toLowerCase();
   const noTencent = provider === 'google' || provider === 'youdao' || provider === 'edge' || process.env.TTS_NO_TENCENT === '1';
+  const preferTencent = provider === 'tencent' && !noTencent;
+  const tryTencent = async () => {
+    try {
+      const speed = Math.max(-2, Math.min(2, Math.round(rate / 50)));
+      const audio = await tencentTts(speak, speed, lang === 'zh' ? VOICE_ZH : VOICE_YUE);
+      return new Response(audio, {
+        headers: { ...g.headers, 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=86400' },
+      });
+    } catch (e) {
+      return null;
+    }
+  };
+  if (preferTencent) {
+    const r = await tryTencent();
+    if (r) return r;
+  }
   if (provider !== 'edge') {
     try {
       const audio = await googleTts(speak, lang);
@@ -112,14 +128,9 @@ export default async function handler(req) {
       });
     } catch (e) {}
   }
-  if (!noTencent && provider !== 'edge') {
-    try {
-      const speed = Math.max(-2, Math.min(2, Math.round(rate / 50)));
-      const audio = await tencentTts(speak, speed, lang === 'zh' ? VOICE_ZH : VOICE_YUE);
-      return new Response(audio, {
-        headers: { ...g.headers, 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=86400' },
-      });
-    } catch (e) {}
+  if (!preferTencent && !noTencent && provider !== 'edge') {
+    const r = await tryTencent();
+    if (r) return r;
   }
   try {
     const audio = await edgeTts(speak, lang);

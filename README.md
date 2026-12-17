@@ -31,7 +31,7 @@ https://yzd34822-dot.github.io/cuoti-suyuan/
 
 ## 技术
 - 纯前端 PWA（vanilla JS），Service Worker 离线
-- 自有接口：`netlify/functions/translate.mjs`（AI/OCR）、`tts.mjs`（朗读，Google 优先，失败回退有道/Edge）和 `xf-auth.mjs`（讯飞语音鉴权）；`_redirects` 把 `/api/*` 映射到函数
+- 自有接口：`netlify/functions/translate.mjs`（AI/OCR）、`tts.mjs`（朗读，腾讯云优先，失败回退 Google/有道/Edge）和 `xf-auth.mjs`（讯飞语音鉴权）；`_redirects` 把 `/api/*` 映射到函数
 - 接口稳定地址：`https://cuoti-api--cuoti-suyuan.netlify.app`（Netlify 生产部署被账号限制，用 `netlify deploy --alias cuoti-api` 更新这个别名；不要改别名）
 - 模型 glm-4-flash / glm-4v-flash；数据脚本在 `gen/`（可复现：gen_data → fix_questions → audit → build_data）
 
@@ -99,3 +99,8 @@ https://yzd34822-dot.github.io/cuoti-suyuan/
 ## v51 朗读提速
 - 默认朗读速度从 1.0x 调到 1.25x，课堂里的速度档位改为 0.8/1/1.25/1.5/1.75x，并记住上次选择
 - 当前段播放时预取下一段音频，减少每段之间的等待
+
+## v52 腾讯云朗读与 Key 清理
+- 朗读改回腾讯云语音合成优先（使用新账号免费资源包），失败回退 Google/有道/Edge；接口部署在稳定别名
+- 移除 Pro APK 内置 DeepSeek Key，构建时不再注入该 Key；Pro 与大众版默认都走智谱，用户仍可在应用内主动填写自己的 DeepSeek Key
+- Android 1.9.2 / versionCode 12；隐私政策 1.3，朗读第三方服务改为腾讯云主用
