@@ -28,7 +28,7 @@ android {
             dimension "dist"
             applicationId "com.cuoti.suyuan.mine"
             resValue "string", "app_name", "知源 Pro"
-            buildConfigField "String", "DS_KEY", "\"${dsKey}\"""
+            buildConfigField "String", "DS_KEY", "\"${dsKey}\""
         }
     }
 
