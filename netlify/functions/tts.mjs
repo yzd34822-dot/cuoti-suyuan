@@ -10,7 +10,8 @@ const DIGITS = '零一二三四五六七八九';
 const VOXCPM_BASE = 'https://voxcpm.modelbest.cn';
 const VOXCPM_CONTROL =
   '三十多岁的女性老师, 温暖亲切、语速偏慢、声音清亮, 轻松鼓励、节奏舒缓';
-
+const VOXCPM_PROMPT = '大家好，我是林老师。在 OpenMAIC 里，输入一个想学的主题，几分钟后就有一节完整的课。';
+const VOXCPM_REF = { path: '/tmp/gradio/ff6b2f699f63cd885ff07ec044f12420f4a63a4615b03144a2ae28e46ceec823/s1_1.mp3', url: 'https://voxcpm.modelbest.cn/gradio_api/file=/tmp/gradio/ff6b2f699f63cd885ff07ec044f12420f4a63a4615b03144a2ae28e46ceec823/s1_1.mp3', orig_name: 's1_1.mp3', meta: { _type: 'gradio.FileData' } };
 function cnDigits(s) {
   return s.replace(/\d+/g, m => m.length > 8 ? m : [...m].map(c => DIGITS[+c]).join(''));
 }
@@ -89,15 +90,20 @@ function concatWav(buffers) {
   return Buffer.concat([header, data]);
 }
 
+async function voxRef() { return VOXCPM_REF; }
+
 async function voxcpmChunk(text) {
   const signal = AbortSignal.timeout(25_000);
+  let ref = null;
+  try { ref = await voxRef(); } catch (e) { console.warn('vox reference upload failed', e.message); }
+  const useRef = !!ref;
   const payload = {
     data: [
       text,
-      VOXCPM_CONTROL,
-      null,
-      false,
-      '',
+      useRef ? '' : VOXCPM_CONTROL,
+      ref,
+      useRef,
+      useRef ? VOXCPM_PROMPT : '',
       2.0,
       true,
       false,
