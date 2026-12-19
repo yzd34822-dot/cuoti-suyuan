@@ -89,7 +89,7 @@ function splitForTts(text, maxLen) {
   return segs;
 }
 let lastSpokenText = '';
-async function speakText(text, onDone) {
+async function speakText(text, onDone, startFraction = 0) {
   stopTTS();
   if (!(await ensureAiConsent())) return;
   if (!ttsOn) return;
@@ -98,19 +98,35 @@ async function speakText(text, onDone) {
   lastSpokenText = text;
   const segs = splitForTts(clean, 140);
   const token = ++ttsToken;
+  startFraction = Math.max(0, Math.min(0.9999, Number(startFraction) || 0));
+  const totalChars = segs.reduce((n, s) => n + s.length, 0) || 1;
+  let startSeg = 0, startOffset = 0;
+  if (startFraction > 0) {
+    const target = startFraction * totalChars;
+    let acc = 0;
+    for (let i = 0; i < segs.length; i++) {
+      const len = segs[i].length;
+      if (target < acc + len || i === segs.length - 1) {
+        startSeg = i;
+        startOffset = len ? Math.max(0, Math.min(1, (target - acc) / len)) : 0;
+        break;
+      }
+      acc += len;
+    }
+  }
   ttsProgress = {
-    active: true, token, segment: 0, segments: segs.length,
+    active: true, token, segment: startSeg, segments: segs.length,
     segChars: segs.map(s => s.length),
-    totalChars: segs.reduce((n, s) => n + s.length, 0) || 1,
+    totalChars,
     audio: null,
   };
   const loadSeg = i => fetch(TTS_URL + '?lang=zh&text=' + encodeURIComponent(segs[i])).then(async r => {
     if (!r.ok) throw new Error('TTS HTTP ' + r.status);
     return await r.blob();
   });
-  let nextBlob = loadSeg(0);
+  let nextBlob = loadSeg(startSeg);
   nextBlob.catch(() => {});
-  for (let i = 0; i < segs.length; i++) {
+  for (let i = startSeg; i < segs.length; i++) {
     if (token !== ttsToken) return;
     try {
       const blob = await nextBlob;
@@ -132,6 +148,16 @@ async function speakText(text, onDone) {
         a.onended = () => { URL.revokeObjectURL(url); finish(); };
         a.onerror = () => { URL.revokeObjectURL(url); if (ttsCancel === cancel) ttsCancel = null; if (ttsAudio === a) ttsAudio = null; if (!settled) { settled = true; rej(new Error('音频播放失败')); } };
         if (token !== ttsToken) { cancel(); return; }
+        if (i === startSeg && startOffset > 0) {
+          const applyOffset = () => {
+            try {
+              const d = Number(a.duration);
+              if (isFinite(d) && d > 0) a.currentTime = Math.max(0, Math.min(d - 0.03, startOffset * d));
+            } catch (e) {}
+          };
+          if (a.readyState >= 1) applyOffset();
+          else a.addEventListener('loadedmetadata', applyOffset, { once: true });
+        }
         const pr = a.play();
         if (pr && pr.catch) pr.catch((e) => { if (settled) return; settled = true; rej(e); });
       });
@@ -139,7 +165,7 @@ async function speakText(text, onDone) {
     } catch (e) {
       if (token !== ttsToken) return;
       console.warn('TTS 失败', e);
-      if (i === 0) toast('朗读加载失败：' + (e.message || e));
+      if (i === startSeg) toast('朗读加载失败：' + (e.message || e));
       return;
     }
   }
@@ -2317,36 +2343,10 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   }
   function seekLectureTo(tl, ratio) {
     const time = Math.max(0, Math.min(1, ratio)) * tl.total;
-    const target = lectureSlideAtTime(tl, time);
-    if (target !== lecture.idx) { lectureGo(target); return; }
-    const idx = lecture.idx || 0;
+    const idx = lectureSlideAtTime(tl, time);
     const slideDur = tl.total * tl.weights[idx] / tl.sum || 1;
     const local = Math.max(0, Math.min(1, (time - tl.starts[idx]) / slideDur));
-    if (ttsProgress.active && ttsProgress.audio && ttsProgress.segments) {
-      const a = ttsProgress.audio;
-      const d = Number(a.duration);
-      if (isFinite(d) && d > 0) {
-        const segs = ttsProgress.segChars || [];
-        const totalChars = ttsProgress.totalChars || 1;
-        let targetSeg = 0, targetOffset = local;
-        let acc = 0;
-        for (let i = 0; i < segs.length; i++) {
-          const r = segs[i] / totalChars;
-          if (local < acc + r || i === segs.length - 1) {
-            targetSeg = i;
-            targetOffset = r > 0 ? Math.max(0, Math.min(1, (local - acc) / r)) : 0;
-            break;
-          }
-          acc += r;
-        }
-        if (targetSeg === ttsProgress.segment) {
-          a.currentTime = Math.max(0, Math.min(d, targetOffset * d));
-          updateLectureTimeline();
-          return;
-        }
-      }
-    }
-    lectureGo(idx);
+    lectureGo(idx, local);
   }
   function bindLectureTimeline(root) {
     const track = root.querySelector('#lec-tl-track');
@@ -2426,7 +2426,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     stopTTS();
     const cache = lecCache()[cid];
     const from = view;
-    lecture = { cid, from, title: (cache && cache.title) || c.name, slides: cache ? cache.slides : [], source: cache && cache.source, idx: 0, loading: true, error: '', answers: {}, auto: true, speaking: false, paused: false, finished: false, dragging: false, hovering: false, askDraft: '', followups: [], askBusy: false };
+    lecture = { cid, from, title: (cache && cache.title) || c.name, slides: cache ? cache.slides : [], source: cache && cache.source, idx: 0, loading: true, error: '', answers: {}, auto: true, speaking: false, paused: false, finished: false, dragging: false, hovering: false, seekStart: 0, askDraft: '', followups: [], askBusy: false };
     view = 'lecture'; nav('lecture');
     tryFullLandscape().then(() => { if (lecture && view === 'lecture') renderLecture(); });
     // 1) 预置课件（静态数据，按册懒加载，秒开、不调用模型）
@@ -2478,6 +2478,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     lecture.paused = false;
     lecture.finished = false;
     const s = lecture.slides[lecture.idx];
+    const startFraction = Math.max(0, Math.min(0.9999, Number(lecture.seekStart) || 0));
+    lecture.seekStart = 0;
     if (!ttsOn) { ttsOn = true; try { localStorage.setItem('cuoti.tts', '1'); } catch (e) {} }
     stopTTS();
     lecture.speaking = true;
@@ -2494,12 +2496,12 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       if (lecture.auto && !blocked && !isExplore && lecture.idx < lecture.slides.length - 1) {
         lectureGo(lecture.idx + 1);
       } else { const b = $('#lec-play'); if (b) b.textContent = '▶'; }
-    });
+    }, startFraction);
   }
-  function lectureGo(n) {
+  function lectureGo(n, startFraction = 0) {
     if (!lecture || !lecture.slides || !lecture.slides.length) return;
     n = Math.min(Math.max(0, n), lecture.slides.length - 1);
-    stopTTS(); lecture.speaking = false; lecture.paused = false; lecture.finished = false; lecture.dragging = false; lecture.idx = n; renderLecture();
+    stopTTS(); lecture.speaking = false; lecture.paused = false; lecture.finished = false; lecture.dragging = false; lecture.hovering = false; lecture.seekStart = Math.max(0, Math.min(1, Number(startFraction) || 0)); lecture.idx = n; renderLecture();
     if (ttsOn) lecturePlay(); else { const pb = $('#lec-play'); if (pb) pb.textContent = '▶'; }
   }
   async function sendLectureAsk() {
@@ -2901,8 +2903,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">${IS_LOCAL_APP ? '重新加载页面' : '检查更新 / 强制刷新'}</button>
         <div class="small muted" style="margin-top:8px">${IS_LOCAL_APP
-          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v53<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
-          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v53<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
+          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v54<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
+          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v54<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
       </div>
       <div class="section-title"><h2>隐私与协议</h2><span>同意记录只在本机</span></div>
       <div class="card" style="padding:12px 14px">
