@@ -7,9 +7,140 @@ const HOST = 'tts.tencentcloudapi.com';
 const VOICE_YUE = 101019;
 const VOICE_ZH = 101001;
 const DIGITS = '零一二三四五六七八九';
+const VOXCPM_BASE = 'https://voxcpm.modelbest.cn';
+const VOXCPM_CONTROL =
+  '三十多岁的女性老师, 温暖亲切、语速偏慢、声音清亮, 轻松鼓励、节奏舒缓';
 
 function cnDigits(s) {
   return s.replace(/\d+/g, m => m.length > 8 ? m : [...m].map(c => DIGITS[+c]).join(''));
+}
+
+function splitForVoxcpm(text, maxChars = 200) {
+  const parts = text.split(/(?<=[。！？!?；;])/g).filter(Boolean);
+  const chunks = [];
+  let current = '';
+  for (let part of parts) {
+    if (!part) continue;
+    if ((current + part).length <= maxChars) {
+      current += part;
+      continue;
+    }
+    if (current) chunks.push(current);
+    while (part.length > maxChars) {
+      chunks.push(part.slice(0, maxChars));
+      part = part.slice(maxChars);
+    }
+    current = part;
+  }
+  if (current) chunks.push(current);
+  return chunks.length ? chunks : [text.slice(0, maxChars)];
+}
+
+function concatWav(buffers) {
+  const read = (buf) => {
+    if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') {
+      throw new Error('voxcpm audio is not WAV');
+    }
+    let fmt;
+    let data;
+    for (let offset = 12; offset + 8 <= buf.length;) {
+      const id = buf.toString('ascii', offset, offset + 4);
+      const size = buf.readUInt32LE(offset + 4);
+      const start = offset + 8;
+      if (id === 'fmt ') {
+        fmt = {
+          audioFormat: buf.readUInt16LE(start),
+          channels: buf.readUInt16LE(start + 2),
+          sampleRate: buf.readUInt32LE(start + 4),
+          bitsPerSample: buf.readUInt16LE(start + 14),
+        };
+      } else if (id === 'data') {
+        data = buf.subarray(start, Math.min(buf.length, start + size));
+      }
+      offset = start + size + (size % 2);
+    }
+    if (!fmt || !data) throw new Error('voxcpm WAV chunk missing');
+    return { fmt, data };
+  };
+  const parts = buffers.map(read);
+  const fmt = parts[0].fmt;
+  for (const part of parts) {
+    if (part.fmt.audioFormat !== fmt.audioFormat || part.fmt.channels !== fmt.channels ||
+        part.fmt.sampleRate !== fmt.sampleRate || part.fmt.bitsPerSample !== fmt.bitsPerSample) {
+      throw new Error('voxcpm WAV formats differ');
+    }
+  }
+  const data = Buffer.concat(parts.map((part) => part.data));
+  const blockAlign = fmt.channels * (fmt.bitsPerSample / 8);
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + data.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(fmt.audioFormat, 20);
+  header.writeUInt16LE(fmt.channels, 22);
+  header.writeUInt32LE(fmt.sampleRate, 24);
+  header.writeUInt32LE(fmt.sampleRate * blockAlign, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(fmt.bitsPerSample, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(data.length, 40);
+  return Buffer.concat([header, data]);
+}
+
+async function voxcpmChunk(text) {
+  const signal = AbortSignal.timeout(25_000);
+  const payload = {
+    data: [
+      text,
+      VOXCPM_CONTROL,
+      null,
+      false,
+      '',
+      2.0,
+      true,
+      false,
+      8,
+      'cuoti-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+    ],
+  };
+  const call = await fetch(VOXCPM_BASE + '/gradio_api/call/generate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
+  });
+  if (!call.ok) throw new Error('voxcpm call ' + call.status);
+  const { event_id: eventId } = await call.json();
+  if (!eventId) throw new Error('voxcpm no event id');
+  const events = await fetch(VOXCPM_BASE + '/gradio_api/call/generate/' + eventId, { signal });
+  if (!events.ok) throw new Error('voxcpm event ' + events.status);
+  const sse = await events.text();
+  let audioUrl = '';
+  for (const line of sse.split(/\r?\n/)) {
+    if (!line.startsWith('data:')) continue;
+    const raw = line.slice(5).trim();
+    if (!raw || raw === 'null') continue;
+    try {
+      const value = JSON.parse(raw);
+      const item = Array.isArray(value) ? value[0] : value;
+      if (item && typeof item.url === 'string') { audioUrl = item.url; break; }
+    } catch (e) {}
+  }
+  if (!audioUrl) throw new Error('voxcpm no audio url');
+  const audio = await fetch(audioUrl, { signal });
+  if (!audio.ok) throw new Error('voxcpm audio ' + audio.status);
+  const buf = Buffer.from(await audio.arrayBuffer());
+  if (buf.length < 400) throw new Error('empty voxcpm audio');
+  return buf;
+}
+
+async function voxcpmTts(text) {
+  const chunks = splitForVoxcpm(text);
+  const audios = [];
+  for (const chunk of chunks) audios.push(await voxcpmChunk(chunk));
+  return audios.length === 1 ? audios[0] : concatWav(audios);
 }
 
 async function tencentTts(text, speed, voice) {
@@ -96,7 +227,22 @@ export default async function handler(req) {
   const rate = Math.max(-60, Math.min(120, parseInt(q.get('rate') || '0', 10) || 0));
   const speak = cnDigits(text);
 
-  const provider = String(q.get('provider') || process.env.TTS_PROVIDER || '').toLowerCase();
+  // 知源 Pro（CuotiMine UA）走 VoxCPM2 原声设计；免费版与网页端固定走 Google。
+  // 显式 provider 查询参数仍可覆盖（用于调试/测试）。
+  const ua = req.headers.get('user-agent') || '';
+  const isPro = /CuotiMine\//.test(ua);
+  const defaultProvider = isPro ? 'voxcpm' : 'google';
+  const provider = String(q.get('provider') || defaultProvider).toLowerCase();
+  if (provider === 'voxcpm') {
+    try {
+      const audio = await voxcpmTts(speak);
+      return new Response(audio, {
+        headers: { ...g.headers, 'Content-Type': 'audio/wav', 'Cache-Control': 'private, max-age=86400' },
+      });
+    } catch (e) {
+      return json({ error: { code: 'VOXCPM_FAILED', message: '朗读暂时不可用，请稍后再试' } }, 502, g.headers);
+    }
+  }
   const noTencent = provider === 'google' || provider === 'youdao' || provider === 'edge' || process.env.TTS_NO_TENCENT === '1';
   const preferTencent = provider === 'tencent' && !noTencent;
   const tryTencent = async () => {

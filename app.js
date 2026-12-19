@@ -40,12 +40,15 @@ const TTS_URL = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/tts';
 let ttsOn = true;
 try { if (localStorage.getItem('cuoti.tts') === '0') ttsOn = false; } catch (e) {}
 let ttsQueue = [], ttsToken = 0, ttsAudio = null, ttsCancel = null, ttsRate = 1.25;
+let ttsProgress = { active: false, token: 0, segment: 0, segments: 1, segChars: [], totalChars: 0, audio: null };
 try {
   const savedRate = parseFloat(localStorage.getItem('cuoti.ttsRate') || '');
   if ([0.8, 1, 1.25, 1.5, 1.75].includes(savedRate)) ttsRate = savedRate;
 } catch (e) {}
 function stopTTS() {
   ttsToken++; ttsQueue = [];
+  ttsProgress.active = false;
+  ttsProgress.audio = null;
   if (ttsCancel) { try { ttsCancel(); } catch (e) {} ttsCancel = null; }
   if (ttsAudio) { try { ttsAudio.onended = null; ttsAudio.onerror = null; ttsAudio.pause(); } catch (e) {} ttsAudio = null; }
 }
@@ -95,6 +98,12 @@ async function speakText(text, onDone) {
   lastSpokenText = text;
   const segs = splitForTts(clean, 140);
   const token = ++ttsToken;
+  ttsProgress = {
+    active: true, token, segment: 0, segments: segs.length,
+    segChars: segs.map(s => s.length),
+    totalChars: segs.reduce((n, s) => n + s.length, 0) || 1,
+    audio: null,
+  };
   const loadSeg = i => fetch(TTS_URL + '?lang=zh&text=' + encodeURIComponent(segs[i])).then(async r => {
     if (!r.ok) throw new Error('TTS HTTP ' + r.status);
     return await r.blob();
@@ -114,6 +123,8 @@ async function speakText(text, onDone) {
       if (token !== ttsToken) { URL.revokeObjectURL(url); return; }
       await new Promise((res, rej) => {
         const a = new Audio(url); ttsAudio = a; try { a.playbackRate = ttsRate; } catch (e) {}
+        ttsProgress.segment = i;
+        ttsProgress.audio = a;
         let settled = false;
         const finish = () => { if (settled) return; settled = true; if (ttsCancel === cancel) ttsCancel = null; if (ttsAudio === a) ttsAudio = null; res(); };
         const cancel = () => { a.onended = null; a.onerror = null; try { a.pause(); } catch (e) {} URL.revokeObjectURL(url); finish(); };
@@ -248,6 +259,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   let view = 'home';
   let session = null;
   let lecture = null;
+  let lecTimelineTimer = null;
   let sheetOpen = false;
 
   function toast(msg) {
@@ -2208,6 +2220,197 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   }
   const lecBooksLoaded = {};
   function lectureMeta(cid) { try { return (window.CUOTI_LECTURE_META || {})[cid] || null; } catch (e) { return null; } }
+  function lecClock(sec) {
+    sec = Math.max(0, Math.floor(Number(sec) || 0));
+    const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    const mm = String(m).padStart(2, '0'), ss = String(s).padStart(2, '0');
+    return h ? h + ':' + mm + ':' + ss : mm + ':' + ss;
+  }
+  function lectureTimelineInfo() {
+    if (!lecture || !lecture.slides || !lecture.slides.length) return null;
+    const slides = lecture.slides;
+    const weights = slides.map(s => Math.max(18, lectureText(s).length));
+    const sum = weights.reduce((n, w) => n + w, 0) || 1;
+    const chars = sum;
+    const meta = lectureMeta(lecture.cid);
+    const metaSec = meta && Number(meta.minutes) > 0 ? Number(meta.minutes) * 60 : 0;
+    const total = Math.max(8, metaSec || (chars / 5 + slides.length * 0.9));
+    const starts = [];
+    let acc = 0;
+    for (const w of weights) { starts.push(acc / sum * total); acc += w; }
+    return { total, starts, weights, sum };
+  }
+  function lectureSlideAtTime(tl, time) {
+    const t = Math.max(0, Math.min(tl.total, time));
+    let acc = 0;
+    for (let i = 0; i < tl.weights.length; i++) {
+      const dur = tl.total * tl.weights[i] / tl.sum;
+      if (t < acc + dur || i === tl.weights.length - 1) return i;
+      acc += dur;
+    }
+    return tl.weights.length - 1;
+  }
+  function lectureSlideFraction() {
+    if (!ttsProgress.active || !ttsProgress.audio) return 0;
+    const a = ttsProgress.audio;
+    const d = Number(a.duration);
+    if (!isFinite(d) || d <= 0) return 0;
+    const segChars = ttsProgress.segChars || [];
+    const before = segChars.slice(0, ttsProgress.segment).reduce((n, x) => n + x, 0);
+    const cur = segChars[ttsProgress.segment] || 0;
+    const part = Math.max(0, Math.min(1, (a.currentTime || 0) / d)) * cur;
+    return Math.max(0, Math.min(1, (before + part) / (ttsProgress.totalChars || 1)));
+  }
+  function lectureTimeNow(tl) {
+    const idx = Math.max(0, Math.min((lecture.slides || []).length - 1, lecture.idx || 0));
+    const slideDur = tl.total * tl.weights[idx] / tl.sum;
+    let frac = 0;
+    if (lecture.finished && !lecture.speaking && !lecture.paused) frac = 1;
+    else if (lecture.speaking || lecture.paused) frac = lectureSlideFraction();
+    return tl.starts[idx] + slideDur * frac;
+  }
+  function setLectureTimelineUI(tl, time, idx) {
+    const fill = document.getElementById('lec-tl-fill');
+    const thumb = document.getElementById('lec-tl-thumb');
+    const now = document.getElementById('lec-tl-now');
+    const page = document.getElementById('lec-tl-page');
+    const total = document.getElementById('lec-tl-total');
+    const track = document.getElementById('lec-tl-track');
+    if (!fill || !thumb || !now || !track) return;
+    const ratio = Math.max(0, Math.min(1, time / tl.total));
+    fill.style.width = (ratio * 100).toFixed(2) + '%';
+    thumb.style.left = (ratio * 100).toFixed(2) + '%';
+    now.textContent = lecClock(time);
+    if (page) page.textContent = '第 ' + (idx + 1) + ' / ' + tl.weights.length + ' 页';
+    if (total) total.textContent = lecClock(tl.total);
+    track.setAttribute('aria-valuenow', String(Math.round(time)));
+    track.setAttribute('aria-valuetext', '第 ' + (idx + 1) + ' 页，' + lecClock(time));
+  }
+  function hideLectureBubble() {
+    const b = document.getElementById('lec-tl-bubble');
+    if (!b) return;
+    b.style.opacity = '0';
+    b.style.visibility = 'hidden';
+  }
+  function showLecturePreview(tl, ratio) {
+    const time = ratio * tl.total;
+    const idx = lectureSlideAtTime(tl, time);
+    setLectureTimelineUI(tl, time, idx);
+    const b = document.getElementById('lec-tl-bubble');
+    if (b) {
+      b.textContent = lecClock(time) + ' · 第 ' + (idx + 1) + ' 页';
+      b.style.left = (ratio * 100).toFixed(2) + '%';
+      b.style.opacity = '1';
+      b.style.visibility = 'visible';
+    }
+  }
+  function updateLectureTimeline() {
+    if (!lecture || view !== 'lecture' || !lecture.slides || !lecture.slides.length) return;
+    const track = document.getElementById('lec-tl-track');
+    if (!track) return;
+    if (lecture.dragging || lecture.hovering) return;
+    const tl = lectureTimelineInfo();
+    if (!tl) return;
+    const idx = Math.max(0, Math.min(lecture.slides.length - 1, lecture.idx || 0));
+    setLectureTimelineUI(tl, lectureTimeNow(tl), idx);
+    hideLectureBubble();
+  }
+  function seekLectureTo(tl, ratio) {
+    const time = Math.max(0, Math.min(1, ratio)) * tl.total;
+    const target = lectureSlideAtTime(tl, time);
+    if (target !== lecture.idx) { lectureGo(target); return; }
+    const idx = lecture.idx || 0;
+    const slideDur = tl.total * tl.weights[idx] / tl.sum || 1;
+    const local = Math.max(0, Math.min(1, (time - tl.starts[idx]) / slideDur));
+    if (ttsProgress.active && ttsProgress.audio && ttsProgress.segments) {
+      const a = ttsProgress.audio;
+      const d = Number(a.duration);
+      if (isFinite(d) && d > 0) {
+        const segs = ttsProgress.segChars || [];
+        const totalChars = ttsProgress.totalChars || 1;
+        let targetSeg = 0, targetOffset = local;
+        let acc = 0;
+        for (let i = 0; i < segs.length; i++) {
+          const r = segs[i] / totalChars;
+          if (local < acc + r || i === segs.length - 1) {
+            targetSeg = i;
+            targetOffset = r > 0 ? Math.max(0, Math.min(1, (local - acc) / r)) : 0;
+            break;
+          }
+          acc += r;
+        }
+        if (targetSeg === ttsProgress.segment) {
+          a.currentTime = Math.max(0, Math.min(d, targetOffset * d));
+          updateLectureTimeline();
+          return;
+        }
+      }
+    }
+    lectureGo(idx);
+  }
+  function bindLectureTimeline(root) {
+    const track = root.querySelector('#lec-tl-track');
+    if (!track) return;
+    const tl = lectureTimelineInfo();
+    if (!tl) return;
+    const ratioAt = (ev) => {
+      const r = track.getBoundingClientRect();
+      const horizontal = r.width >= r.height;
+      const raw = horizontal ? (ev.clientX - r.left) : (ev.clientY - r.top);
+      return Math.max(0, Math.min(1, raw / (horizontal ? (r.width || 1) : (r.height || 1))));
+    };
+    track.addEventListener('pointerdown', (ev) => {
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      lecture.dragging = true;
+      lecture.hovering = false;
+      track.classList.add('dragging');
+      try { track.setPointerCapture(ev.pointerId); } catch (e) {}
+      showLecturePreview(tl, ratioAt(ev));
+      ev.preventDefault();
+    });
+    track.addEventListener('pointermove', (ev) => {
+      if (lecture.dragging) { showLecturePreview(tl, ratioAt(ev)); return; }
+      lecture.hovering = true;
+      showLecturePreview(tl, ratioAt(ev));
+    });
+    const endDrag = (ev, commit) => {
+      if (!lecture.dragging) return;
+      lecture.dragging = false;
+      lecture.hovering = false;
+      track.classList.remove('dragging');
+      hideLectureBubble();
+      const ratio = ratioAt(ev);
+      if (commit) seekLectureTo(tl, ratio);
+      else updateLectureTimeline();
+    };
+    track.addEventListener('pointerup', (ev) => endDrag(ev, true));
+    track.addEventListener('pointercancel', (ev) => endDrag(ev, false));
+    track.addEventListener('pointerleave', () => {
+      if (lecture.dragging) return;
+      lecture.hovering = false;
+      hideLectureBubble();
+      updateLectureTimeline();
+    });
+    track.addEventListener('keydown', (ev) => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) return;
+      ev.preventDefault();
+      const tlNow = lectureTimelineInfo();
+      if (!tlNow) return;
+      let ratio = lectureTimeNow(tlNow) / tlNow.total;
+      if (ev.key === 'ArrowLeft') ratio -= 0.05;
+      else if (ev.key === 'ArrowRight') ratio += 0.05;
+      else if (ev.key === 'Home') ratio = 0;
+      else if (ev.key === 'End') ratio = 1;
+      seekLectureTo(tlNow, Math.max(0, Math.min(1, ratio)));
+    });
+  }
+  function startLectureTimelineTimer() {
+    if (lecTimelineTimer) return;
+    lecTimelineTimer = setInterval(() => {
+      if (view !== 'lecture' || !lecture) return;
+      updateLectureTimeline();
+    }, 200);
+  }
   function loadLectureBook(prefix) {
     if (lecBooksLoaded[prefix]) return Promise.resolve();
     return new Promise(resolve => {
@@ -2223,7 +2426,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     stopTTS();
     const cache = lecCache()[cid];
     const from = view;
-    lecture = { cid, from, title: (cache && cache.title) || c.name, slides: cache ? cache.slides : [], source: cache && cache.source, idx: 0, loading: true, error: '', answers: {}, auto: true, speaking: false, askDraft: '', followups: [], askBusy: false };
+    lecture = { cid, from, title: (cache && cache.title) || c.name, slides: cache ? cache.slides : [], source: cache && cache.source, idx: 0, loading: true, error: '', answers: {}, auto: true, speaking: false, paused: false, finished: false, dragging: false, hovering: false, askDraft: '', followups: [], askBusy: false };
     view = 'lecture'; nav('lecture');
     tryFullLandscape().then(() => { if (lecture && view === 'lecture') renderLecture(); });
     // 1) 预置课件（静态数据，按册懒加载，秒开、不调用模型）
@@ -2272,6 +2475,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   function lecturePlay() {
     if (!lecture || view !== 'lecture' || !lecture.slides || !lecture.slides.length) return;
     lecture.idx = Math.min(Math.max(0, lecture.idx || 0), lecture.slides.length - 1);
+    lecture.paused = false;
+    lecture.finished = false;
     const s = lecture.slides[lecture.idx];
     if (!ttsOn) { ttsOn = true; try { localStorage.setItem('cuoti.tts', '1'); } catch (e) {} }
     stopTTS();
@@ -2281,6 +2486,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     speakText(lectureText(s), () => {
       if (lecture !== lecAt || lecture.idx !== idxAt || !lecture) return;
       lecture.speaking = false;
+      lecture.paused = false;
+      lecture.finished = true;
       const cur = lecture.slides[lecture.idx];
       const blocked = cur && cur.kind === 'quiz' && !lecture.answers[lecture.idx];
       const isExplore = cur && cur.layout === 'explore';
@@ -2292,7 +2499,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   function lectureGo(n) {
     if (!lecture || !lecture.slides || !lecture.slides.length) return;
     n = Math.min(Math.max(0, n), lecture.slides.length - 1);
-    stopTTS(); lecture.speaking = false; lecture.idx = n; renderLecture();
+    stopTTS(); lecture.speaking = false; lecture.paused = false; lecture.finished = false; lecture.dragging = false; lecture.idx = n; renderLecture();
     if (ttsOn) lecturePlay(); else { const pb = $('#lec-play'); if (pb) pb.textContent = '▶'; }
   }
   async function sendLectureAsk() {
@@ -2300,7 +2507,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const ta = $('#lec-ask'); if (ta) lecture.askDraft = ta.value;
     const ask = (lecture.askDraft || '').trim();
     if (!ask) { toast('先写/说一下你哪里不懂'); return; }
-    stopTTS(); lecture.speaking = false;
+    stopTTS(); lecture.speaking = false; lecture.paused = false;
     lecture.askBusy = true; renderLecture();
     try {
       const c = byId[lecture.cid] || {};
@@ -2496,10 +2703,26 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const sideOpen = lecture.sideOpen !== false;
     const chatOpen = !!lecture.chatOpen;
     const isFs = window.CuotiNative ? (lecture.fullscreen !== false) : !!document.fullscreenElement;
+    const tlInfo = lectureTimelineInfo();
+    const tlMarks = tlInfo ? tlInfo.starts.slice(1).map(
+      t => `<i class="lec-tl-mark" style="left:${(t / tlInfo.total * 100).toFixed(2)}%"></i>`
+    ).join('') : '';
     root.innerHTML = `<div class="cr-main">
       <div class="cr-stage-area">
         <div class="cr-slide-wrap">${crSlideHtml(s)}</div>
-        <div class="cr-progress"><i style="width:${((idx + 1) / slides.length * 100).toFixed(1)}%"></i></div>
+        <div class="lec-tl" id="lec-tl">
+          <div class="lec-tl-head">
+            <span id="lec-tl-now">00:00</span>
+            <span id="lec-tl-page">第 ${idx + 1} / ${slides.length} 页</span>
+            <span id="lec-tl-total">${tlInfo ? lecClock(tlInfo.total) : ''}</span>
+          </div>
+          <div class="lec-tl-track" id="lec-tl-track" role="slider" tabindex="0" aria-label="网课进度" aria-valuemin="0" aria-valuemax="${tlInfo ? Math.round(tlInfo.total) : 0}" aria-valuenow="0">
+            <div class="lec-tl-fill" id="lec-tl-fill"></div>
+            <div class="lec-tl-thumb" id="lec-tl-thumb"></div>
+            ${tlMarks}
+            <div class="lec-tl-bubble" id="lec-tl-bubble"></div>
+          </div>
+        </div>
       </div>
       <aside class="cr-side ${sideOpen ? '' : 'closed'}">
         <div class="cr-side-head"><b>${esc(lecture.title || c.name)}</b><span>${slides.length} 页${lectureMeta(lecture.cid) ? ' · 约 ' + lectureMeta(lecture.cid).minutes + ' 分钟' : ''}</span></div>
@@ -2544,14 +2767,24 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const prev = root.querySelector('#lec-prev'); if (prev) prev.addEventListener('click', () => lectureGo((lecture.idx || 0) - 1));
     const next = root.querySelector('#lec-next'); if (next) next.addEventListener('click', () => lectureGo((lecture.idx || 0) + 1));
     const play = root.querySelector('#lec-play'); if (play) play.addEventListener('click', () => {
-      if (lecture.speaking) { stopTTS(); lecture.speaking = false; renderLecture(); }
-      else lecturePlay();
+      if (lecture.speaking) {
+        if (ttsAudio) {
+          try { ttsAudio.pause(); } catch (e) {}
+          lecture.speaking = false; lecture.paused = true;
+        } else { stopTTS(); lecture.speaking = false; lecture.paused = false; }
+        renderLecture();
+      } else if (lecture.paused && ttsAudio) {
+        lecture.paused = false; lecture.speaking = true;
+        const pr = ttsAudio.play();
+        if (pr && pr.catch) pr.catch(() => {});
+        renderLecture();
+      } else lecturePlay();
     });
     const auto = root.querySelector('#lec-auto'); if (auto) auto.addEventListener('change', () => { lecture.auto = auto.checked; });
     root.querySelectorAll('[data-lec-go]').forEach(b => b.addEventListener('click', () => lectureGo(+b.dataset.lecGo)));
     root.querySelectorAll('[data-quiz-opt]').forEach(b => b.addEventListener('click', () => {
       if (lecture.answers[idx]) return;
-      stopTTS(); lecture.speaking = false;
+      stopTTS(); lecture.speaking = false; lecture.paused = false;
       const sel = b.dataset.quizOpt;
       lecture.answers[idx] = { sel, ok: sel === s.answer };
       const a = lecture.answers[idx];
@@ -2573,10 +2806,11 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       try { localStorage.setItem('cuoti.ttsRate', String(ttsRate)); } catch (e) {}
       speed.textContent = String(ttsRate).replace(/^0\./, '.') + 'x';
       if (lecture.speaking) { stopTTS(); lecture.speaking = false; lecturePlay(); }
+      else if (lecture.paused && ttsAudio) { try { ttsAudio.playbackRate = ttsRate; } catch (e) {} }
     });
     const voice = root.querySelector('#cr-voice'); if (voice) voice.addEventListener('click', () => {
       ttsOn = !ttsOn; try { localStorage.setItem('cuoti.tts', ttsOn ? '1' : '0'); } catch (e) {}
-      if (!ttsOn) { stopTTS(); lecture.speaking = false; renderLecture(); }
+      if (!ttsOn) { stopTTS(); lecture.speaking = false; lecture.paused = false; lecture.finished = false; renderLecture(); }
       else lecturePlay();
     });
     const rot = root.querySelector('#cr-rotate'); if (rot) rot.addEventListener('click', async () => {
@@ -2599,8 +2833,12 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       lecture.fullscreen = !!document.fullscreenElement;
       renderLecture();
     });
+    bindLectureTimeline(root);
+    startLectureTimelineTimer();
+    updateLectureTimeline();
   }
   function lectureBack() {
+    if (lecTimelineTimer) { clearInterval(lecTimelineTimer); lecTimelineTimer = null; }
     stopTTS();
     leaveClassroomRoot();
     if (lecture && lecture.from === 'quiz' && session) { view = 'quiz'; nav('quiz'); return; }
@@ -2663,8 +2901,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">${IS_LOCAL_APP ? '重新加载页面' : '检查更新 / 强制刷新'}</button>
         <div class="small muted" style="margin-top:8px">${IS_LOCAL_APP
-          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v52<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
-          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v52<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
+          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v53<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
+          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v53<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
       </div>
       <div class="section-title"><h2>隐私与协议</h2><span>同意记录只在本机</span></div>
       <div class="card" style="padding:12px 14px">
