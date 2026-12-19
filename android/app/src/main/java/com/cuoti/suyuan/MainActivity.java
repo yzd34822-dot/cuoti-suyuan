@@ -22,8 +22,13 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
 
 public class MainActivity extends Activity {
     // 使用同源的新路径加载 APK 内资源：保持 localStorage 记录不丢，
@@ -124,11 +129,20 @@ public class MainActivity extends Activity {
                     if (!path.startsWith(LOCAL_PATH_PREFIX)) return null;
                     String assetPath = "www/" + path.substring(LOCAL_PATH_PREFIX.length());
                     if (assetPath.contains("..")) return null;
-                    InputStream in = getAssets().open(assetPath);
                     String mime = mimeType(assetPath);
                     String encoding = (mime.startsWith("text/") || mime.contains("javascript")
                             || mime.contains("json") || mime.contains("svg")) ? "utf-8" : null;
-                    return new WebResourceResponse(mime, encoding, in);
+                    String range = null;
+                    Map<String, String> reqHeaders = request.getRequestHeaders();
+                    if (reqHeaders != null) {
+                        for (Map.Entry<String, String> entry : reqHeaders.entrySet()) {
+                            if ("range".equalsIgnoreCase(entry.getKey())) {
+                                range = entry.getValue();
+                                break;
+                            }
+                        }
+                    }
+                    return assetResponse(assetPath, mime, encoding, range);
                 } catch (IOException e) {
                     return null;
                 }
@@ -210,6 +224,53 @@ public class MainActivity extends Activity {
         if (p.endsWith(".woff2")) return "font/woff2";
         if (p.endsWith(".ttf")) return "font/ttf";
         return "application/octet-stream";
+    }
+
+    private WebResourceResponse assetResponse(String assetPath, String mime, String encoding, String rangeHeader)
+            throws IOException {
+        byte[] data;
+        try (InputStream in = getAssets().open(assetPath)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            data = out.toByteArray();
+        }
+        String lower = mime == null ? "" : mime.toLowerCase(Locale.US);
+        boolean media = lower.startsWith("audio/") || lower.startsWith("video/");
+        int start = 0, end = data.length - 1, status = 200;
+        String reason = "OK";
+        if (media && rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+            String spec = rangeHeader.substring(6).split(",")[0].trim();
+            String[] parts = spec.split("-", 2);
+            try {
+                if (!parts[0].isEmpty()) {
+                    start = Integer.parseInt(parts[0]);
+                    if (parts.length > 1 && !parts[1].isEmpty()) end = Integer.parseInt(parts[1]);
+                } else if (parts.length > 1 && !parts[1].isEmpty()) {
+                    int suffix = Integer.parseInt(parts[1]);
+                    start = Math.max(0, data.length - suffix);
+                }
+                if (start < 0) start = 0;
+                if (end < start || end >= data.length) end = data.length - 1;
+                if (start > end) start = end;
+                status = 206;
+                reason = "Partial Content";
+            } catch (NumberFormatException e) {
+                start = 0;
+                end = data.length - 1;
+                status = 200;
+                reason = "OK";
+            }
+        }
+        int length = data.length == 0 ? 0 : end - start + 1;
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Accept-Ranges", "bytes");
+        headers.put("Content-Length", String.valueOf(length));
+        if (status == 206) headers.put("Content-Range", "bytes " + start + "-" + end + "/" + data.length);
+        if (media) headers.put("Cache-Control", "public, max-age=3600");
+        return new WebResourceResponse(mime, encoding, status, reason, headers,
+                new ByteArrayInputStream(data, start, length));
     }
 
     private class NativeBridge {
