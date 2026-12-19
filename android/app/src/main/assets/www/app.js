@@ -33,6 +33,7 @@
 
   const IS_MINE_APP = /CuotiMine/.test(navigator.userAgent || '');
   const IS_LOCAL_APP = /CuotiLocal\/1\.0/.test(navigator.userAgent || '') || /[?&]native=1(?:&|$)/.test(location.search);
+  const USE_LOCAL_LECTURE_AUDIO = IS_LOCAL_APP && IS_MINE_APP;
   const CONSENT_KEY = 'cuoti.consent';
   const AI_CONSENT_KEY = 'cuoti.aiConsent';
   const CONSENT_VERSION = '2026-12-16-v2';
@@ -170,6 +171,63 @@ async function speakText(text, onDone, startFraction = 0) {
     }
   }
   if (token === ttsToken && onDone) onDone();
+}
+function playLocalLectureAudio(url, startFraction, onDone) {
+  return new Promise((resolve, reject) => {
+    const token = ++ttsToken;
+    const a = new Audio(url);
+    let settled = false;
+    let started = false;
+    const progress = { active: true, token, segment: 0, segments: 1, segChars: [1], totalChars: 1, audio: a };
+    ttsProgress = progress;
+    ttsAudio = a;
+    try { a.preload = 'auto'; a.playbackRate = ttsRate; } catch (e) {}
+    const cleanup = () => {
+      if (ttsAudio === a) ttsAudio = null;
+      if (ttsCancel === cancel) ttsCancel = null;
+    };
+    const cancel = () => {
+      if (settled) return;
+      settled = true;
+      try { a.onended = null; a.onerror = null; a.pause(); } catch (e) {}
+      cleanup();
+      resolve('cancel');
+    };
+    ttsCancel = cancel;
+    a.onended = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (onDone) { try { onDone(); } catch (e) {} }
+      resolve('done');
+    };
+    a.onerror = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error('本地朗读音频加载失败'));
+    };
+    const start = () => {
+      if (started) return;
+      started = true;
+      const f = Math.max(0, Math.min(0.9999, Number(startFraction) || 0));
+      if (f > 0) {
+        try {
+          const d = Number(a.duration);
+          if (isFinite(d) && d > 0) a.currentTime = Math.max(0, Math.min(d - 0.03, f * d));
+        } catch (e) {}
+      }
+      const pr = a.play();
+      if (pr && pr.catch) pr.catch((e) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(e);
+      });
+    };
+    if (a.readyState >= 1) start();
+    else a.addEventListener('loadedmetadata', start, { once: true });
+  });
 }
 function slideSpeechText(p, idx) {
   if (!p) return '';
@@ -2485,7 +2543,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     lecture.speaking = true;
     const pb = $('#lec-play'); if (pb) pb.textContent = '⏸';
     const lecAt = lecture, idxAt = lecture.idx;
-    speakText(lectureText(s), () => {
+    const onDone = () => {
       if (lecture !== lecAt || lecture.idx !== idxAt || !lecture) return;
       lecture.speaking = false;
       lecture.paused = false;
@@ -2496,7 +2554,16 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       if (lecture.auto && !blocked && !isExplore && lecture.idx < lecture.slides.length - 1) {
         lectureGo(lecture.idx + 1);
       } else { const b = $('#lec-play'); if (b) b.textContent = '▶'; }
-    }, startFraction);
+    };
+    if (USE_LOCAL_LECTURE_AUDIO) {
+      const localUrl = 'audio/' + encodeURIComponent(lecture.cid) + '_' + lecture.idx + '.ogg';
+      playLocalLectureAudio(localUrl, startFraction, onDone).catch(() => {
+        if (lecture !== lecAt || lecture.idx !== idxAt || !lecture || !lecture.speaking) return;
+        speakText(lectureText(s), onDone, startFraction);
+      });
+    } else {
+      speakText(lectureText(s), onDone, startFraction);
+    }
   }
   function lectureGo(n, startFraction = 0) {
     if (!lecture || !lecture.slides || !lecture.slides.length) return;
@@ -2903,8 +2970,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">${IS_LOCAL_APP ? '重新加载页面' : '检查更新 / 强制刷新'}</button>
         <div class="small muted" style="margin-top:8px">${IS_LOCAL_APP
-          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v54<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
-          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v54<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
+          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v55<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
+          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v55<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
       </div>
       <div class="section-title"><h2>隐私与协议</h2><span>同意记录只在本机</span></div>
       <div class="card" style="padding:12px 14px">
