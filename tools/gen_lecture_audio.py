@@ -8,6 +8,8 @@ import requests
 
 BASE = 'https://voxcpm.modelbest.cn'
 CONTROL = '三十多岁的女性老师, 温暖亲切、语速偏慢、声音清亮, 轻松鼓励、节奏舒缓'
+PROMPT_TEXT = '大家好，我是林老师。在 OpenMAIC 里，输入一个想学的主题，几分钟后就有一节完整的课。'
+REF_FILE = None
 DIGITS = '零一二三四五六七八九'
 MANIFEST = os.environ.get('LECTURE_MANIFEST', os.path.join(os.path.dirname(__file__), 'lecture_manifest.json'))
 OUT = os.environ.get('LECTURE_AUDIO_OUT', '/tmp/lecture-audio-out')
@@ -30,12 +32,22 @@ def split_server(text, maxc=200):
     if cur: chunks.append(cur)
     return chunks or [text[:maxc]]
 
+def upload_reference():
+    global REF_FILE
+    path = os.path.join(os.path.dirname(__file__), 'voice_reference.mp3')
+    with open(path, 'rb') as f:
+        up = requests.post(BASE + '/gradio_api/upload', files={'files': ('voice_reference.mp3', f, 'audio/mpeg')}, timeout=120)
+    up.raise_for_status()
+    fp = up.json()[0]
+    REF_FILE = {'path': fp, 'url': BASE + '/gradio_api/file=' + fp, 'orig_name': 'voice_reference.mp3', 'meta': {'_type': 'gradio.FileData'}}
+    print('reference uploaded', fp[:80], flush=True)
+
 def vox_segment(text, tag):
     last = None
     for attempt in range(RETRIES):
         try:
             r = requests.post(BASE + '/gradio_api/call/generate', json={'data': [
-                text, CONTROL, None, False, '', 2.0, True, False, 8,
+                text, '', REF_FILE, True, PROMPT_TEXT, 2.0, True, False, 8,
                 f'lecture-{tag}-{attempt}-{random.random()}'
             ]}, timeout=90)
             r.raise_for_status()
@@ -110,6 +122,7 @@ def main():
     if only:
         man = man[:int(only)]
     os.makedirs(OUT, exist_ok=True)
+    upload_reference()
     print(f'{len(man)} slides, {sum(len(split_server(cn_digits(r["clean"]))) for r in man)} chunks, workers={WORKERS}', flush=True)
     failed = []
     done = 0
