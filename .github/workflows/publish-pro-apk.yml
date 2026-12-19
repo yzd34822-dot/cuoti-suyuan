@@ -10,7 +10,7 @@ on:
 
 permissions:
   actions: read
-  contents: read
+  contents: write
 
 jobs:
   publish:
@@ -23,31 +23,21 @@ jobs:
         run: |
           set -euo pipefail
           gh run download "${{ inputs.run_id }}" -n cuoti-apks -D /tmp/cuoti-apks
-          find /tmp/cuoti-apks -type f -name '*.enc' -print
-      - name: Publish encrypted APK to temporary Netlify site
-        env:
-          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
-          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
-          NETLIFY_SITE_NAME: ${{ secrets.NETLIFY_SITE_NAME }}
+          find /tmp/cuoti-apks -type f -name 'app-mine-release.apk.enc' -print
+      - name: Publish encrypted APK chunks to a temporary branch
         run: |
           set -euo pipefail
           ENC="$(find /tmp/cuoti-apks -type f -name 'app-mine-release.apk.enc' | head -1)"
           test -n "$ENC"
-          mkdir -p /tmp/site
-          cp "$ENC" /tmp/site/app-mine-release.apk.enc
-          (cd /tmp/site && zip -q -9 /tmp/deploy.zip app-mine-release.apk.enc)
-          DEPLOY="$(curl -sS --fail --max-time 600 -X POST \
-            -H "Authorization: Bearer $NETLIFY_AUTH_TOKEN" \
-            -H "Content-Type: application/zip" \
-            --data-binary @/tmp/deploy.zip \
-            "https://api.netlify.com/api/v1/sites/$NETLIFY_SITE_ID/deploys")"
-          echo "$DEPLOY" | jq -r '{id,state}'
-          DEPLOY_ID="$(echo "$DEPLOY" | jq -r '.id')"
-          for i in $(seq 1 90); do
-            STATE="$(curl -sS --fail -H "Authorization: Bearer $NETLIFY_AUTH_TOKEN" \
-              "https://api.netlify.com/api/v1/sites/$NETLIFY_SITE_ID/deploys/$DEPLOY_ID" | jq -r '.state')"
-            echo "state=$STATE"
-            if [ "$STATE" = "ready" ]; then break; fi
-            sleep 5
-          done
-          echo "https://$NETLIFY_SITE_NAME.netlify.app/app-mine-release.apk.enc"
+          BRANCH="artifact-v55-${GITHUB_RUN_ID}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          mkdir -p artifacts
+          split -b 18M -d -a 2 "$ENC" artifacts/pro-v55.part-
+          ls -lh artifacts
+          git add artifacts
+          git commit -m "chore: temporary encrypted Pro APK chunks ${GITHUB_RUN_ID}"
+          git push origin "$BRANCH"
+          echo "BRANCH=$BRANCH"
+          echo "https://gcore.jsdelivr.net/gh/yzd34822-dot/cuoti-suyuan@${BRANCH}/artifacts/pro-v55.part-00"
