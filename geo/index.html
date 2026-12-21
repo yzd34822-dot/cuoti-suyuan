@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b2a3a">
+<title>点地 · 中国地理点读</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map"></div>
+<header class="brand">
+  <div class="brand-logo">地</div>
+  <div class="brand-text"><b>点地</b><span>点一下，读懂这片土地</span></div>
+</header>
+<div class="top-actions">
+  <button id="btn-layer" class="chip-btn" type="button">卫星 / 地图</button>
+  <button id="btn-method" class="chip-btn" type="button">数据说明</button>
+</div>
+<div class="legend" id="legend">正在加载底图…</div>
+<section class="panel" id="panel">
+  <div class="panel-handle"></div>
+  <div class="intro" id="intro">
+    <div class="eyebrow">中国地理点读</div>
+    <h1>点地图上任意一点</h1>
+    <p>看它属于哪个省、市、区县，海拔多高，是什么气候、温度带和干湿区。</p>
+    <div class="quick">
+      <button data-lat="39.9042" data-lng="116.4074" data-name="北京">北京</button>
+      <button data-lat="31.2304" data-lng="121.4737" data-name="上海">上海</button>
+      <button data-lat="43.8256" data-lng="87.6168" data-name="乌鲁木齐">乌鲁木齐</button>
+      <button data-lat="29.6520" data-lng="91.1721" data-name="拉萨">拉萨</button>
+    </div>
+    <div class="hint">鼠标滚轮 / 双指缩放 · 点击任意位置查询</div>
+  </div>
+  <div class="result hidden" id="result"></div>
+</section>
+<div class="modal hidden" id="method">
+  <div class="modal-card">
+    <button class="modal-close" id="btn-method-close" aria-label="关闭">✕</button>
+    <h2>数据与方法</h2>
+    <div class="method-body">
+      <p><b>行政区划</b>：阿里云 DataV GeoAtlas 行政边界接口（数据源于高德），点击时按省 → 市 → 区县动态下钻；边界更新时间以接口为准。</p>
+      <p><b>底图</b>：高德地图卫星影像与标准地图瓦片（当前在线版本）；行政边界叠加显示，仅供点读定位。</p>
+      <p><b>柯本气候分类</b>：FAO GAEZ v5 <i>RES01-KG2</i>，2001–2020 年历史期，10 km 栅格；代码为两位柯本类型。</p>
+      <p><b>气温与降水</b>：NASA POWER 气候平均态（MERRA-2，约 50 km 格点）；年降水量、最冷月均温、6—8 月降水占比与 ≥10℃积温由月值估算。</p>
+      <p><b>温度带、干湿区与教材气候类型</b>：按中学地理常用指标由上述气候统计值估算：降水 &gt;800/400/200 mm 划分湿润/半湿润/半干旱/干旱；≥10℃积温划分热带/亚热带/暖温带/中温带/寒温带；青藏高原高海拔区归高原气候区。它们不是官方区划边界，分界线附近会有偏差。</p>
+      <p><b>地形与高程</b>：Open-Meteo Elevation API（Copernicus DEM 90 m）取点及周边 8 点高程，估算地形类型；不代表官方“地形区”名称。</p>
+      <p class="warn">本应用用于地理学习与科普，不作为导航、测绘、规划、灾害评估依据。行政边界与领海以自然资源部标准地图为准。</p>
+    </div>
+  </div>
+</div>
+<div class="modal hidden" id="land-modal">
+  <div class="land-card-modal">
+    <button class="modal-close" id="btn-land-close" aria-label="关闭">✕</button>
+    <div class="land-head"><b>地景</b><span id="land-coord"></span></div>
+    <div id="land-map"></div>
+    <div class="land-note">卫星影像 · 高德地图（在线当前版本） · 点击地图可继续点读</div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script src="vendor/leaflet.js"></script>
+<script src="data/kg_data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
