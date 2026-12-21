@@ -1,6 +1,6 @@
 {
-  "name": "知源 · 初中数学错题溯源",
-  "short_name": "知源",
+  "name": "题脉 · 初中数学错题溯源",
+  "short_name": "题脉",
   "description": "知其源，解其题：初中数学错题溯源与AI讲解",
   "start_url": "./",
   "display": "standalone",
