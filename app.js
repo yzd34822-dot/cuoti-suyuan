@@ -121,10 +121,14 @@ async function speakText(text, onDone, startFraction = 0) {
     totalChars,
     audio: null,
   };
-  const loadSeg = i => fetch(TTS_URL + '?lang=zh&text=' + encodeURIComponent(segs[i])).then(async r => {
+  const loadSeg = async i => {
+    const base = TTS_URL + '?lang=zh&text=' + encodeURIComponent(segs[i]);
+    // 优先用「林老师」原声（VoxCPM）；服务繁忙时再回退到默认语音。
+    let r = await fetch(base + '&provider=voxcpm');
+    if (!r.ok) r = await fetch(base);
     if (!r.ok) throw new Error('TTS HTTP ' + r.status);
     return await r.blob();
-  });
+  };
   let nextBlob = loadSeg(startSeg);
   nextBlob.catch(() => {});
   for (let i = startSeg; i < segs.length; i++) {
