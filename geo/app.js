@@ -19,36 +19,53 @@ layerBtn.addEventListener('click', () => {
 });
 
 // ---------- 数据 ----------
-let provinces = null, provinceLayer = null, labelLayer = L.layerGroup().addTo(map), labelData = [];
+let provinces = null, provinceLayer = null, labelLayer = L.layerGroup().addTo(map), labelData = [], allLabels = [];
+const MUNI=new Set(['110000','120000','310000','500000']);
 const adminCache = new Map();
 async function loadProvinces(){
   const r = await fetch('data/china_provinces.json'); provinces = await r.json();
   provinceLayer = L.geoJSON(provinces, {style:{color:'#ffffff', weight:1.1, opacity:.75, fill:false}, interactive:false}).addTo(map);
   labelData = provinces.features.map(f=>{ const p=f.properties; const c=p.centroid||p.center; return c?{lat:c[1],lng:c[0],name:p.name}:null; }).filter(Boolean);
+  try{ const lr=await fetch('data/admin_labels.json'); allLabels=await lr.json(); }catch(e){ allLabels=[]; }
   updateLabels();
 }
 function updateLabels(){
   labelLayer.clearLayers();
-  if (!labelData.length || map.getZoom() > 6) return;
-  const skip=/^(北京市|天津市|上海市|香港特别行政区|澳门特别行政区)$/;
-  const order=['新疆','西藏','内蒙古','青海','四川','黑龙江','甘肃','云南','广西','湖南','陕西','河北','吉林','湖北','广东','贵州','山东','山西','河南','安徽','江苏','浙江','福建','江西','辽宁','宁夏','海南','台湾'];
-  const items=labelData.filter(d=>!skip.test(d.name)).sort((a,b)=>{
-    const ia=order.findIndex(x=>a.name.startsWith(x)), ib=order.findIndex(x=>b.name.startsWith(x));
-    return (ia<0?99:ia)-(ib<0?99:ib);
-  });
-  const boxes=[];
-  for (const d of items){
-    const pt=map.latLngToContainerPoint([d.lat,d.lng]);
-    const short=(d.name||'').replace(/(壮族自治区|回族自治区|维吾尔自治区|自治区|特别行政区|省|市)$/,'');
-    const w=short.length*12+8, h=18;
-    const box=[pt.x-w/2,pt.y-h/2,pt.x+w/2,pt.y+h/2];
-    if (boxes.some(b=>!(box[2]<b[0]||box[0]>b[2]||box[3]<b[1]||box[1]>b[3]))) continue;
-    boxes.push(box);
-    L.marker([d.lat,d.lng], {icon:L.divIcon({className:'prov-label',html:'<span>'+short+'</span>',iconSize:[w,h],iconAnchor:[w/2,h/2]}), interactive:false, keyboard:false}).addTo(labelLayer);
+  const z=map.getZoom();
+  if (z < 6){
+    const skip=/^(北京市|天津市|上海市|香港特别行政区|澳门特别行政区)$/;
+    const order=['新疆','西藏','内蒙古','青海','四川','黑龙江','甘肃','云南','广西','湖南','陕西','河北','吉林','湖北','广东','贵州','山东','山西','河南','安徽','江苏','浙江','福建','江西','辽宁','宁夏','海南','台湾'];
+    const items=labelData.filter(d=>!skip.test(d.name)).sort((a,b)=>{
+      const ia=order.findIndex(x=>a.name.startsWith(x)), ib=order.findIndex(x=>b.name.startsWith(x));
+      return (ia<0?99:ia)-(ib<0?99:ib);
+    });
+    placeLabels(items,'province');
+  } else {
+    const muniD = z < 9;
+    const items = allLabels.filter(d=>{
+      if (muniD) return d.level==='city' || (d.level==='district' && MUNI.has(String(d.parent)));
+      return d.level==='district';
+    });
+    placeLabels(items, muniD ? 'city' : 'district');
   }
   if (!map.hasLayer(labelLayer)) labelLayer.addTo(map);
 }
+function placeLabels(items, level){
+  const boxes=[]; const bounds=map.getBounds();
+  for (const d of items){
+    if (!bounds.contains([d.lat,d.lng])) continue;
+    const pt=map.latLngToContainerPoint([d.lat,d.lng]);
+    const short=(d.name||'').replace(/(壮族自治区|回族自治区|维吾尔自治区|自治区|特别行政区|省|市)$/,'');
+    if (!short) continue;
+    const w=short.length*11+8, h=17;
+    const box=[pt.x-w/2,pt.y-h/2,pt.x+w/2,pt.y+h/2];
+    if (boxes.some(b=>!(box[2]<b[0]||box[0]>b[2]||box[3]<b[1]||box[1]>b[3]))) continue;
+    boxes.push(box);
+    L.marker([d.lat,d.lng], {icon:L.divIcon({className:'prov-label lbl-'+level,html:'<span>'+short+'</span>',iconSize:[w,h],iconAnchor:[w/2,h/2]}), interactive:false, keyboard:false}).addTo(labelLayer);
+  }
+}
 map.on('zoomend', updateLabels);
+map.on('moveend', updateLabels);
 
 // ---------- 点击 ----------
 const pinIcon = L.divIcon({className:'', html:'<div class="pin-dot"></div>', iconSize:[20,20], iconAnchor:[10,10]});
@@ -95,20 +112,9 @@ function findFeature(fc, lng, lat){
   }
   return null;
 }
-async function fetchChildren(adcode){
+async function getProvAdmin(adcode){
   if (adminCache.has(adcode)) return adminCache.get(adcode);
-  const p = (async()=>{
-    for (let k=0;k<3;k++){
-      try{
-        const ctl=new AbortController(); const tm=setTimeout(()=>ctl.abort(), 8000);
-        const r=await fetch(`https://geo.datav.aliyun.com/areas_v3/bound/${adcode}_full.json`, {signal:ctl.signal});
-        clearTimeout(tm);
-        if(r.ok) return await r.json();
-      }catch(e){}
-      await new Promise(r=>setTimeout(r, 500));
-    }
-    return null;
-  })();
+  const p = fetch(`data/admin/prov_${adcode}.json`).then(r=>r.ok?r.json():null).catch(()=>null);
   adminCache.set(adcode,p);
   const v=await p; if(!v) adminCache.delete(adcode);
   return v;
@@ -119,17 +125,34 @@ async function resolveAdmin(lat,lng){
   let f=findFeature(provinces,lng,lat);
   if(!f) return {chain,failed};
   chain.push(f.properties);
-  for(let depth=0; depth<3; depth++){
-    const p=f.properties || {};
-    if(!p.childrenNum) break;
-    const fc=await fetchChildren(p.adcode);
-    if(!fc){ failed=true; break; }
-    const nf=findFeature(fc,lng,lat);
-    if(!nf){ failed=true; break; }
-    f=nf; chain.push(f.properties);
-    if(String(f.properties.level)==='district') break;
+  const provCode=f.properties.adcode;
+  if(!f.properties.childrenNum) return {chain,failed};
+  const pa=await getProvAdmin(provCode);
+  if(!pa){ failed=true; return {chain,failed}; }
+  // municipalities: children are districts
+  const children=pa.children||[];
+  const cityFeat=children.length && String(children[0].properties.level)==='city';
+  if (cityFeat){
+    const cf=children.find(x=>x.geometry && pointInFeature(x,lng,lat));
+    if(!cf){ failed=true; return {chain,failed}; }
+    chain.push(cf.properties);
+    const arr=(pa.sub||{})[String(cf.properties.adcode)]||[];
+    if(arr.length){
+      const df=arr.find(x=>x.geometry && pointInFeature(x,lng,lat));
+      if(df) chain.push(df.properties); else failed=true;
+    }
+  } else {
+    const df=children.find(x=>x.geometry && pointInFeature(x,lng,lat));
+    if(df) chain.push(df.properties);
+    else { failed=true; }
   }
   return {chain,failed};
+}
+function pointInFeature(f,lng,lat){
+  const g=f.geometry; if(!g) return false;
+  if(g.type==='Polygon') return inPolygon(lng,lat,g.coordinates);
+  if(g.type==='MultiPolygon') return inPolygon(lng,lat,g.coordinates);
+  return false;
 }
 
 // ---------- 高程与地形 ----------
