@@ -82,3 +82,11 @@ body{font-family:"Noto Sans CJK SC","PingFang SC","Microsoft YaHei",system-ui,sa
 .land-note{font-size:11px;color:#7a8dab;padding:8px 14px 12px}
 #land-modal .modal-card{padding:0;overflow:hidden}
 @media(max-width:640px){.land-head{padding:14px 14px 8px}.land-row{gap:6px}.mini-map,.profile-wrap{height:105px}}
+
+.admin3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px;margin-top:12px}
+.admin3>div{background:#f7faff;border:1px solid #e4ecf9;border-radius:12px;padding:8px 9px;min-width:0}
+.admin3 span{display:block;font-size:10px;color:#7a8dab;margin-bottom:3px}
+.admin3 b{display:block;font-size:13px;line-height:1.35;word-break:break-all}
+.admin3 i{display:block;font-style:normal;font-size:10px;color:#8a9bb5;margin-top:3px}
+.retry-btn{width:100%;margin-top:8px;border:1px solid #ffd9a6;background:#fff6e6;color:#8a5a00;border-radius:11px;padding:9px 10px;font:600 12px inherit;cursor:pointer}
+@media(max-width:380px){.admin3{grid-template-columns:1fr 1fr}.admin3>div:first-child{grid-column:1/-1}}
