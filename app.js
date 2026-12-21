@@ -41,13 +41,16 @@ const TTS_URL = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/tts';
 let ttsOn = true;
 try { if (localStorage.getItem('cuoti.tts') === '0') ttsOn = false; } catch (e) {}
 let ttsQueue = [], ttsToken = 0, ttsAudio = null, ttsCancel = null, ttsRate = 1.25;
-let ttsProgress = { active: false, token: 0, segment: 0, segments: 1, segChars: [], totalChars: 0, audio: null };
+let ttsProgress = { active: false, loading: false, token: 0, segment: 0, segments: 1, segChars: [], totalChars: 0, audio: null };
+const ttsBlobCache = new Map();
+let ttsWaitTimer = null, ttsWaitStart = 0;
 try {
   const savedRate = parseFloat(localStorage.getItem('cuoti.ttsRate') || '');
   if ([0.8, 1, 1.25, 1.5, 1.75].includes(savedRate)) ttsRate = savedRate;
 } catch (e) {}
 function stopTTS() {
   ttsToken++; ttsQueue = [];
+  setTtsWait(false);
   ttsProgress.active = false;
   ttsProgress.audio = null;
   if (ttsCancel) { try { ttsCancel(); } catch (e) {} ttsCancel = null; }
@@ -89,6 +92,28 @@ function splitForTts(text, maxLen) {
   if (cur.trim()) segs.push(cur);
   return segs;
 }
+function ttsWaitText() {
+  const sec = Math.max(0, (Date.now() - ttsWaitStart) / 1000);
+  return '正在准备林老师语音 ' + sec.toFixed(1) + 's';
+}
+function setTtsWait(on) {
+  if (on) {
+    if (!ttsProgress.loading || !ttsWaitStart) { ttsProgress.loading = true; ttsWaitStart = Date.now(); }
+    if (!ttsWaitTimer) ttsWaitTimer = setInterval(() => {
+      const el = document.getElementById('lec-tts-wait-text');
+      if (el) el.textContent = ttsWaitText();
+    }, 200);
+    if (!document.getElementById('lec-tts-wait')) { try { toast('正在准备林老师语音，请稍等…'); } catch (e) {} }
+  } else {
+    ttsProgress.loading = false;
+    ttsWaitStart = 0;
+    if (ttsWaitTimer) { clearInterval(ttsWaitTimer); ttsWaitTimer = null; }
+  }
+  const box = document.getElementById('lec-tts-wait');
+  if (box) box.hidden = !ttsProgress.loading;
+  const txt = document.getElementById('lec-tts-wait-text');
+  if (txt && ttsProgress.loading) txt.textContent = ttsWaitText();
+}
 let lastSpokenText = '';
 async function speakText(text, onDone, startFraction = 0) {
   stopTTS();
@@ -116,18 +141,24 @@ async function speakText(text, onDone, startFraction = 0) {
     }
   }
   ttsProgress = {
-    active: true, token, segment: startSeg, segments: segs.length,
+    active: true, loading: true, token, segment: startSeg, segments: segs.length,
     segChars: segs.map(s => s.length),
     totalChars,
     audio: null,
   };
+  setTtsWait(true);
   const loadSeg = async i => {
-    const base = TTS_URL + '?lang=zh&text=' + encodeURIComponent(segs[i]);
+    const key = segs[i];
+    if (ttsBlobCache.has(key)) return ttsBlobCache.get(key);
+    const base = TTS_URL + '?lang=zh&text=' + encodeURIComponent(key);
     // 优先用「林老师」原声（VoxCPM）；服务繁忙时再回退到默认语音。
     let r = await fetch(base + '&provider=voxcpm');
     if (!r.ok) r = await fetch(base);
     if (!r.ok) throw new Error('TTS HTTP ' + r.status);
-    return await r.blob();
+    const blob = await r.blob();
+    if (ttsBlobCache.size > 120) ttsBlobCache.clear();
+    ttsBlobCache.set(key, blob);
+    return blob;
   };
   let nextBlob = loadSeg(startSeg);
   nextBlob.catch(() => {});
@@ -164,11 +195,13 @@ async function speakText(text, onDone, startFraction = 0) {
           else a.addEventListener('loadedmetadata', applyOffset, { once: true });
         }
         const pr = a.play();
+        if (pr && pr.then) pr.then(() => { if (i === startSeg) setTtsWait(false); }).catch(() => {});
         if (pr && pr.catch) pr.catch((e) => { if (settled) return; settled = true; rej(e); });
       });
       if (token !== ttsToken) return;
     } catch (e) {
       if (token !== ttsToken) return;
+      setTtsWait(false);
       console.warn('TTS 失败', e);
       if (i === startSeg) toast('朗读加载失败：' + (e.message || e));
       return;
@@ -2782,6 +2815,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     ).join('') : '';
     root.innerHTML = `<div class="cr-main">
       <div class="cr-stage-area">
+        <div class="lec-tts-wait" id="lec-tts-wait" ${ttsProgress.loading ? '' : 'hidden'}><span class="tts-spin"></span><span id="lec-tts-wait-text">${ttsProgress.loading ? ttsWaitText() : '正在准备林老师语音'}</span></div>
         <div class="cr-slide-wrap">${crSlideHtml(s)}</div>
         <div class="lec-tl" id="lec-tl">
           <div class="lec-tl-head">
