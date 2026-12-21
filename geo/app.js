@@ -97,27 +97,39 @@ function findFeature(fc, lng, lat){
 }
 async function fetchChildren(adcode){
   if (adminCache.has(adcode)) return adminCache.get(adcode);
-  const p = fetch(`https://geo.datav.aliyun.com/areas_v3/bound/${adcode}_full.json`).then(r => r.ok?r.json():null).catch(()=>null);
+  const p = (async()=>{
+    for (let k=0;k<3;k++){
+      try{
+        const ctl=new AbortController(); const tm=setTimeout(()=>ctl.abort(), 8000);
+        const r=await fetch(`https://geo.datav.aliyun.com/areas_v3/bound/${adcode}_full.json`, {signal:ctl.signal});
+        clearTimeout(tm);
+        if(r.ok) return await r.json();
+      }catch(e){}
+      await new Promise(r=>setTimeout(r, 500));
+    }
+    return null;
+  })();
   adminCache.set(adcode,p);
-  return p;
+  const v=await p; if(!v) adminCache.delete(adcode);
+  return v;
 }
 async function resolveAdmin(lat,lng){
   if(!provinces) await loadProvinces();
-  const chain=[];
+  const chain=[]; let failed=false;
   let f=findFeature(provinces,lng,lat);
-  if(!f) return {chain};
+  if(!f) return {chain,failed};
   chain.push(f.properties);
   for(let depth=0; depth<3; depth++){
     const p=f.properties || {};
     if(!p.childrenNum) break;
     const fc=await fetchChildren(p.adcode);
-    if(!fc) break;
+    if(!fc){ failed=true; break; }
     const nf=findFeature(fc,lng,lat);
-    if(!nf) break;
+    if(!nf){ failed=true; break; }
     f=nf; chain.push(f.properties);
     if(String(f.properties.level)==='district') break;
   }
-  return {chain};
+  return {chain,failed};
 }
 
 // ---------- 高程与地形 ----------
@@ -135,13 +147,6 @@ async function getElevation(lat,lng){
   const use=land.length>=5?land:vals;
   const relief=Math.max(...use)-Math.min(...use);
   return {elev, relief};
-}
-async function getProfile(lat,lng){
-  const dx=[-0.12,-0.09,-0.06,-0.03,0,0.03,0.06,0.09,0.12];
-  const la=dx.map(()=>lat.toFixed(4)).join(','), lo=dx.map(d=>(lng+d).toFixed(4)).join(',');
-  const r=await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${la}&longitude=${lo}`);
-  if(!r.ok) throw new Error('profile '+r.status);
-  const j=await r.json(); return j.elevation||[];
 }
 function terrainType(elev, relief){
   if (elev<200 && relief<80) return '平原';
@@ -208,12 +213,19 @@ async function query(lat,lng){
   pin.setLatLng([lat,lng]);
   intro.classList.add('hidden'); panelResult.classList.remove('hidden');
   panelResult.innerHTML=`<div class="loading"><span class="spinner"></span><span>正在读取行政区划、地形与气候数据…</span></div>`;
-  const [adminR, elevR, climR, profR] = await Promise.allSettled([resolveAdmin(lat,lng), getElevation(lat,lng), getClimate(lat,lng), getProfile(lat,lng)]);
+  const [adminR, elevR, climR] = await Promise.allSettled([resolveAdmin(lat,lng), getElevation(lat,lng), getClimate(lat,lng)]);
   if (my!==seq) return;
   const admin = adminR.status==='fulfilled' ? adminR.value : {chain:[]};
   const chain = admin.chain || [];
+  const failed = !!admin.failed;
   const last = chain.length ? chain[chain.length-1] : null;
   const prov = chain[0] ? chain[0].name : '';
+  const provFeat = chain[0] || {};
+  const cityFeat = chain.find(x=>String(x.level)==='city');
+  const distFeat = chain.find(x=>String(x.level)==='district');
+  const isMuni = /^(北京市|天津市|上海市|重庆市)$/.test(prov);
+  const cityName = cityFeat ? cityFeat.name : (isMuni ? prov + '（直辖市）' : (failed && provFeat.childrenNum ? '加载失败' : '—'));
+  const distName = distFeat ? distFeat.name : (failed && provFeat.childrenNum ? '加载失败' : (chain[1] && String(chain[1].level)==='district' ? chain[1].name : '—'));
   const elevObj = elevR.status==='fulfilled' ? elevR.value : null;
   const clim = climR.status==='fulfilled' ? climR.value : null;
   const kg = lookupKoppen(lat,lng);
@@ -233,10 +245,9 @@ async function query(lat,lng){
   if (elevR.status!=='fulfilled') notes.push('高程数据获取失败');
   if (climR.status!=='fulfilled') notes.push('气候统计获取失败');
   const title = last ? last.name : '未定位到行政区';
-  const sub = chain.length>1 ? chain.map(x=>x.name).join(' → ') : (last ? (last.level||'') : '海上 / 境外');
+  const sub = chain.length>1 ? chain.map(x=>x.name).join(' → ') : (last ? (last.name||'') : '海上 / 境外');
   const terr = elevObj ? terrainType(elevObj.elev, elevObj.relief) : '—';
   const facts = [
-    ['行政区划', sub || '—', last?('adcode '+last.adcode):'点击位置不在省级边界内'],
     ['地形类型（DEM 估算）', terr, elevObj?`海拔约 ${fmt(elevObj.elev)} m · 周边约 8 km 高差 ${fmt(elevObj.relief)} m`:'—'],
     ['气候类型（教材口径估算）', climateText, clim?`最冷月均温 ${fmt(clim.coldest,1)}℃ · 年降水约 ${fmt(clim.precipAnnual)} mm`:'—'],
     ['柯本气候分类（FAO）', kg?`${kg.code} · ${kg.name}`:'—', 'GAEZ v5 · 2001–2020 · 10 km 栅格'],
@@ -245,68 +256,22 @@ async function query(lat,lng){
   ];
   let html = `<div class="result-head"><div class="eyebrow">${last?'点击位置':'位置'}</div><h1>${esc(title)}</h1><div class="sub">${esc(sub||'—')}</div>
     <div class="coord-strip"><span class="pill blue">${lat.toFixed(5)}°N, ${lng.toFixed(5)}°E</span>${elevObj?`<span class="pill green">海拔 ${fmt(elevObj.elev)} m</span>`:''}${kg?`<span class="pill">柯本 ${esc(kg.code)}</span>`:''}</div></div>
+    <div class="admin3">
+      <div><span>省</span><b>${esc(prov||'—')}</b>${provFeat.adcode?`<i>${provFeat.adcode}</i>`:''}</div>
+      <div><span>市</span><b>${esc(cityName)}</b></div>
+      <div><span>区县</span><b>${esc(distName)}</b>${distFeat&&distFeat.adcode?`<i>${distFeat.adcode}</i>`:''}</div>
+    </div>
+    ${failed?`<button class="retry-btn" id="retry-admin" type="button">市/区县边界加载失败，点此重试</button>`:''}
     <div class="facts">`;
   facts.forEach((f,i)=>{
-    html += `<div class="fact${i===0?' wide':''}"><div class="k">${f[0]}</div><div class="v">${esc(f[1])}</div><div class="n">${esc(f[2])}</div></div>`;
+    html += `<div class="fact"><div class="k">${f[0]}</div><div class="v">${esc(f[1])}</div><div class="n">${esc(f[2])}</div></div>`;
   });
   html += `</div>`;
-  html += `<div class="land-row">
-    <div class="land-card"><div class="k">地景 · 卫星近景</div><div class="mini-map" id="mini-map"></div></div>
-    <div class="land-card"><div class="k">地形剖面 · 东西向约 20 km</div><div class="profile-wrap"><canvas id="profile-canvas"></canvas></div></div>
-  </div>`;
   if (notes.length) html += `<div class="sources">${notes.map(esc).join('；')}</div>`;
   html += `<div class="sources"><b>来源</b>：行政区划 DataV（高德）；气候 FAO GAEZ v5 Köppen · NASA POWER；高程 Open-Meteo DEM 90 m；底图 © 高德地图。<br>气候/地形为估算值，分界线附近可能偏差；行政边界以自然资源部标准地图为准。</div>`;
   panelResult.innerHTML = html;
-  renderLandscape(lat,lng, profR.status==='fulfilled'?profR.value:null);
+  const rb=document.getElementById('retry-admin'); if(rb) rb.addEventListener('click',()=>query(lat,lng));
 }
-
-// ---------- 地景 ----------
-let miniMap=null, landMap=null, landMarker=null;
-const LAND_SAT='https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}';
-function renderLandscape(lat,lng,profile){
-  const el=document.getElementById('mini-map'); if(!el) return;
-  if (miniMap){ try{ miniMap.remove(); }catch(e){} miniMap=null; }
-  miniMap=L.map(el,{zoomControl:false,attributionControl:false,dragging:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,tap:false}).setView([lat,lng],11);
-  L.tileLayer(LAND_SAT,{subdomains:'1234',maxZoom:18}).addTo(miniMap);
-  L.marker([lat,lng],{icon:L.divIcon({className:'',html:'<div class="pin-dot"></div>',iconSize:[16,16],iconAnchor:[8,8]}),interactive:false}).addTo(miniMap);
-  el.addEventListener('click',()=>openLand(lat,lng));
-  drawProfile(profile);
-}
-function drawProfile(vals){
-  const cv=document.getElementById('profile-canvas'); if(!cv) return;
-  const w=cv.clientWidth||160, h=cv.clientHeight||105, dpr=2;
-  cv.width=w*dpr; cv.height=h*dpr; const ctx=cv.getContext('2d'); ctx.scale(dpr,dpr);
-  ctx.clearRect(0,0,w,h);
-  if(!vals || !vals.length || vals.every(v=>v==null||isNaN(v))){
-    ctx.fillStyle='#8a9bb5'; ctx.font='11px sans-serif'; ctx.fillText('高程剖面获取失败',12,h/2); return;
-  }
-  const mn=Math.min(...vals), mx=Math.max(...vals), range=Math.max(1,mx-mn);
-  ctx.strokeStyle='#cfdcf5'; ctx.lineWidth=1;
-  for(let i=0;i<3;i++){ const y=10+(h-24)*i/2; ctx.beginPath(); ctx.moveTo(8,y); ctx.lineTo(w-8,y); ctx.stroke(); }
-  const pts=vals.map((v,i)=>{ const x=8+(w-16)*i/(vals.length-1); const y=h-12-(h-30)*(v-mn)/range; return [x,y]; });
-  ctx.beginPath(); ctx.moveTo(pts[0][0],h-12); pts.forEach(p=>ctx.lineTo(p[0],p[1])); ctx.lineTo(pts[pts.length-1][0],h-12); ctx.closePath();
-  ctx.fillStyle='rgba(43,91,255,.14)'; ctx.fill();
-  ctx.beginPath(); pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1])); ctx.strokeStyle='#2b5bff'; ctx.lineWidth=2; ctx.stroke();
-  ctx.fillStyle='#5d76a0'; ctx.font='10px sans-serif';
-  ctx.fillText(mx+' m', w-48, 12); ctx.fillText(mn+' m', w-48, h-16);
-}
-function openLand(lat,lng){
-  $('#land-coord').textContent=lat.toFixed(5)+'°N, '+lng.toFixed(5)+'°E';
-  $('#land-modal').classList.remove('hidden');
-  setTimeout(()=>{
-    if(!landMap){
-      landMap=L.map('land-map',{zoomControl:true,attributionControl:false,minZoom:3,maxZoom:18}).setView([lat,lng],13);
-      L.tileLayer(LAND_SAT,{subdomains:'1234',maxZoom:18}).addTo(landMap);
-      landMap.on('click',e=>{ closeLand(); query(e.latlng.lat,e.latlng.lng); });
-    }
-    landMap.invalidateSize(); landMap.setView([lat,lng],13);
-    if (landMarker) landMap.removeLayer(landMarker);
-    landMarker=L.marker([lat,lng],{icon:L.divIcon({className:'',html:'<div class="pin-dot"></div>',iconSize:[20,20],iconAnchor:[10,10]})}).addTo(landMap);
-  },40);
-}
-function closeLand(){ $('#land-modal').classList.add('hidden'); }
-$('#btn-land-close').addEventListener('click', closeLand);
-$('#land-modal').addEventListener('click', e=>{ if(e.target.id==='land-modal') closeLand(); });
 
 // ---------- 弹窗 / 图例 ----------
 $('#btn-method').addEventListener('click', ()=> $('#method').classList.remove('hidden'));
