@@ -822,3 +822,10 @@ body{
   .consent-card,.ai-consent-card{margin:auto 0;padding:20px 17px 16px;border-radius:20px}
   .consent-card h2,.ai-consent-card h2{font-size:21px}
 }
+
+/* 朗读等待提示 */
+.cr-stage-area{position:relative}
+.lec-tts-wait{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:8;display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:99px;background:rgba(18,28,52,.9);color:#fff;font-size:12px;font-weight:600;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.22);pointer-events:none}
+.lec-tts-wait[hidden]{display:none}
+.tts-spin{width:13px;height:13px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:ttsSpin .8s linear infinite;flex:0 0 auto}
+@keyframes ttsSpin{to{transform:rotate(360deg)}}
