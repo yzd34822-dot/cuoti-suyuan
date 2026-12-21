@@ -2974,8 +2974,10 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">${IS_LOCAL_APP ? '重新加载页面' : '检查更新 / 强制刷新'}</button>
         <div class="small muted" style="margin-top:8px">${IS_LOCAL_APP
-          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v57<br>连续点 8 次上方按钮可打开 AI 模型设置。'
-          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v57<br>连续点 8 次「检查更新」可打开 AI 模型设置。'}</div>
+          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v57'
+          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v58'}</div>
+        ${IS_LOCAL_APP ? '' : '<button class="btn ghost block" id="btn-install" style="margin-top:8px">安装到手机（像 App 一样全屏）</button>'}
+        <button class="btn ghost block" id="btn-ai-settings" style="margin-top:8px">AI 模型设置</button>
       </div>
       <div class="section-title"><h2>隐私与协议</h2><span>同意记录只在本机</span></div>
       <div class="card" style="padding:12px 14px">
@@ -3051,6 +3053,25 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         clickTimer = setTimeout(() => { const n = clickCount; clickCount = 0; if (n < 8) forceUpdate(); }, 420);
       });
     }
+    const aiBtn = $('#btn-ai-settings');
+    if (aiBtn) aiBtn.addEventListener('click', () => {
+      aiPanelOpen = true;
+      try { localStorage.setItem('cuoti.showAi', '1'); } catch (e) {}
+      renderMe();
+      const area = document.querySelector('#ds-key');
+      if (area) { area.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => { try { area.focus(); } catch (e) {} }, 350); }
+      toast('已打开 AI 模型设置');
+    });
+    const installBtn = $('#btn-install');
+    if (installBtn) installBtn.addEventListener('click', async () => {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        try { await deferredInstallPrompt.userChoice; } catch (e) {}
+        deferredInstallPrompt = null;
+      } else {
+        toast('浏览器菜单 → 添加到主屏幕 / 安装应用');
+      }
+    });
   }
 
   function handleAppBack() {
