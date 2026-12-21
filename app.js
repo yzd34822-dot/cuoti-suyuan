@@ -2937,19 +2937,23 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       html += `</div>`;
     }
     if (aiPanelVisible()) {
-    html += `<div class="section-title"><h2>AI 模型</h2><span>${IS_MINE_APP ? '大众版 · 可选 DeepSeek' : '大众版 · 不填固定用智谱 glm-4-flash'}</span></div>
+    const mineAI = IS_MINE_APP;
+    const keyInput = mineAI
+      ? '<div class="small muted" style="margin-top:9px;padding:11px 12px;border:1px solid var(--line);border-radius:10px">DeepSeek 密钥：已配置（已隐藏）</div>'
+      : `<input id="ds-key" class="fill-input" type="password" autocomplete="off" placeholder="粘贴你自己的 DeepSeek API Key（sk-…，可选）" value="${esc(aiCfg.dsKey || '')}" style="margin-top:9px;font-size:14px;padding:11px 12px">`;
+    html += `<div class="section-title"><h2>AI 模型</h2><span>${mineAI ? 'Pro 版 · 已内置 DeepSeek' : '大众版 · 不填固定用智谱 glm-4-flash'}</span></div>
       <div class="card" style="padding:13px 15px 14px">
         <label class="row" style="gap:9px;align-items:flex-start">
           <input type="checkbox" id="ds-use" ${aiCfg.use && aiCfg.dsKey ? 'checked' : ''} style="margin-top:4px;width:17px;height:17px;accent-color:var(--accent)">
-          <span><b>可选：用自己的 DeepSeek API Key（不内置任何 Key）</b><br><span class="small muted">Key 只保存在这台设备的浏览器里。不填或关闭时，固定使用智谱 glm-4-flash 免费模型；填入你自己的 Key 后，讲课、批改、诊断会改用 DeepSeek V4.1 Flash。</span></span>
+          <span><b>${mineAI ? '使用 DeepSeek 讲解与批改' : '可选：用自己的 DeepSeek API Key（不内置任何 Key）'}</b><br><span class="small muted">${mineAI ? 'Pro 版已内置 DeepSeek 访问能力，密钥不在界面显示；关闭后固定使用智谱 glm-4-flash 免费模型。' : 'Key 只保存在这台设备的浏览器里。不填或关闭时，固定使用智谱 glm-4-flash 免费模型；填入你自己的 Key 后，讲课、批改、诊断会改用 DeepSeek V4.1 Flash。'}</span></span>
         </label>
-        <input id="ds-key" class="fill-input" type="password" autocomplete="off" placeholder="粘贴你自己的 DeepSeek API Key（sk-…，可选）" value="${esc(aiCfg.dsKey || '')}" style="margin-top:9px;font-size:14px;padding:11px 12px">
+        ${keyInput}
         <select id="ds-model" class="fill-input" style="margin-top:8px;font-size:14px;padding:10px 12px">
           <option value="flash" ${aiCfg.dsModel !== 'pro' ? 'selected' : ''}>DeepSeek V4.1 Flash · deepseek-flash（推荐）</option>
           <option value="pro" ${aiCfg.dsModel === 'pro' ? 'selected' : ''}>DeepSeek V4 Pro · deepseek-v4-pro（更强，价高）</option>
         </select>
         <div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap">
-          <button class="btn primary small" id="ds-save">保存</button>
+          ${mineAI ? '' : '<button class="btn primary small" id="ds-save">保存</button>'}
           <a class="small muted" href="https://platform.deepseek.com" target="_blank" rel="noopener">DeepSeek 开放平台（看用量/充值）→</a>
         </div>
       </div>`;
@@ -2970,8 +2974,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">${IS_LOCAL_APP ? '重新加载页面' : '检查更新 / 强制刷新'}</button>
         <div class="small muted" style="margin-top:8px">${IS_LOCAL_APP
-          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v57<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
-          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v57<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
+          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v57<br>连续点 8 次上方按钮可打开 AI 模型设置。'
+          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v57<br>连续点 8 次「检查更新」可打开 AI 模型设置。'}</div>
       </div>
       <div class="section-title"><h2>隐私与协议</h2><span>同意记录只在本机</span></div>
       <div class="card" style="padding:12px 14px">
