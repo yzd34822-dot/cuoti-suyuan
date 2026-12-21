@@ -268,7 +268,7 @@ let aiCfg = { dsKey: '', use: false };
 try { aiCfg = Object.assign(aiCfg, JSON.parse(localStorage.getItem('cuoti.ai') || '{}')); } catch (e) {}
 let aiPanelOpen = false;
 try { aiPanelOpen = localStorage.getItem('cuoti.showAi') === '1'; } catch (e) {}
-function aiPanelVisible() { return IS_MINE_APP || aiPanelOpen; }
+function aiPanelVisible() { return aiPanelOpen; }
 function saveAiCfg() { try { localStorage.setItem('cuoti.ai', JSON.stringify(aiCfg)); } catch (e) {} }
 // 支持 #dskey=xxx 一键绑定 DeepSeek（hash 不会发到服务器，保存后立刻从地址栏清掉）
 try {
@@ -400,7 +400,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   }
   function openLegalDoc(kind) {
     const page = kind === 'terms' ? 'terms.html' : 'privacy.html';
-    const title = kind === 'terms' ? '知源用户协议' : '知源隐私政策';
+    const title = kind === 'terms' ? '题脉用户协议' : '题脉隐私政策';
     const old = document.getElementById('legal-mask'); if (old) old.remove();
     const mask = document.createElement('div');
     mask.id = 'legal-mask'; mask.className = 'legal-mask';
@@ -425,8 +425,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const mask = document.createElement('div');
     mask.id = 'consent-mask'; mask.className = 'consent-mask';
     mask.innerHTML = `<div class="consent-card">
-      <div class="consent-brand"><span class="logo">源</span><span class="brand-name">知源</span></div>
-      <h2>欢迎使用知源</h2>
+      <div class="consent-brand"><span class="logo">脉</span><span class="brand-name">题脉</span></div>
+      <h2>欢迎使用题脉</h2>
       <p>开始前，请阅读并同意以下协议。点击“同意并进入”即表示你已阅读并同意《用户协议》和《隐私政策》，其中包括使用 AI 讲解、拍照批改、语音输入/朗读时，将必要的文字、图片、语音发送给第三方服务处理（可能涉及跨境传输）。我们只会在你主动使用对应功能时申请相机、麦克风权限。</p>
       <div class="consent-legal-links">
         <button type="button" data-legal="terms">《用户协议》</button>
@@ -465,7 +465,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     let html = `
       <section class="hero fade">
         <div class="hero-grid"></div>
-        <div class="hero-kicker">知源 · 初中数学</div>
+        <div class="hero-kicker">题脉 · 初中数学</div>
         <h1>先做一套 18 题，<br>再补你真正<em>没懂的地方</em>。</h1>
         <p>选年级自动组卷：选择 12 题 + 填空 6 题。做完后统一批改，并按错题推荐相关练习。</p>
         <div class="hero-foot"><span>人教版 · 七上到九下</span><span>${D.questions.length} 道题</span><span>${D.concepts.length} 个概念</span></div>
@@ -1047,7 +1047,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     return out;
   }
 
-  // 讯飞鉴权由知源自己的云函数签发，讯飞 APIKey/APISecret 不进入前端。
+  // 讯飞鉴权由题脉自己的云函数签发，讯飞 APIKey/APISecret 不进入前端。
   const XF_AUTH_ENDPOINT = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/xf-auth';
   async function xfAuth() {
     const ctl = new AbortController();
@@ -2605,7 +2605,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   function lecSlideBody(s) {
     if (s.layout === 'cover') {
       return `<div class="lec-cover">
-        <div class="lec-cover-kicker">知源 · 互动网课</div>
+        <div class="lec-cover-kicker">题脉 · 互动网课</div>
         <h1 class="lec-cover-title">${esc(s.title || '')}</h1>
         ${s.lead ? `<p class="lec-cover-lead">${esc(s.lead)}</p>` : ''}
         ${(s.lines && s.lines.length) ? `<div class="lec-chips">` + s.lines.map(l => `<span>${esc(l)}</span>`).join('') + `</div>` : ''}
@@ -2748,7 +2748,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const s = slides[idx];
     if (lecture.loading) {
       root.innerHTML = `<div class="cr-loading">
-        <div class="cr-loading-kicker">知源 · 互动网课</div>
+        <div class="cr-loading-kicker">题脉 · 互动网课</div>
         <h2 class="serif">${esc(c.name || lecture.title)}</h2>
         <div class="loading" style="justify-content:center"><span class="dotsp"><i></i><i></i><i></i></span> AI 老师正在备课…</div>
         <div class="small muted">正在围绕「${esc(c.name || '')}」安排讲解、例题、互动探究和随堂练</div>
@@ -2813,7 +2813,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       </div>
       <div class="cr-bar-center">
         <button class="cr-ico ${ttsOn ? 'on' : ''}" id="cr-voice" title="朗读开关">${ttsOn ? '🔊' : '🔇'}</button>
-        <div class="cr-ta"><span class="cr-avatar">源</span><span class="cr-ta-name">知源老师</span></div>
+        <div class="cr-ta"><span class="cr-avatar">脉</span><span class="cr-ta-name">题脉老师</span></div>
       </div>
       <div class="cr-bar-right">
         <button class="cr-ico ${sideOpen ? 'on' : ''}" id="cr-side-btn" title="课件目录">☰</button>
@@ -2937,19 +2937,23 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       html += `</div>`;
     }
     if (aiPanelVisible()) {
-    html += `<div class="section-title"><h2>AI 模型</h2><span>${IS_MINE_APP ? '大众版 · 可选 DeepSeek' : '大众版 · 不填固定用智谱 glm-4-flash'}</span></div>
+    const mineAI = IS_MINE_APP;
+    const keyInput = mineAI
+      ? '<div class="small muted" style="margin-top:9px;padding:11px 12px;border:1px solid var(--line);border-radius:10px">DeepSeek 已可用</div>'
+      : `<input id="ds-key" class="fill-input" type="password" autocomplete="off" placeholder="粘贴你自己的 DeepSeek API Key（sk-…，可选）" value="${esc(aiCfg.dsKey || '')}" style="margin-top:9px;font-size:14px;padding:11px 12px">`;
+    html += `<div class="section-title"><h2>AI 模型</h2><span>${mineAI ? '已内置 DeepSeek' : '免费模型 · 智谱 glm-4-flash'}</span></div>
       <div class="card" style="padding:13px 15px 14px">
         <label class="row" style="gap:9px;align-items:flex-start">
           <input type="checkbox" id="ds-use" ${aiCfg.use && aiCfg.dsKey ? 'checked' : ''} style="margin-top:4px;width:17px;height:17px;accent-color:var(--accent)">
-          <span><b>可选：用自己的 DeepSeek API Key（不内置任何 Key）</b><br><span class="small muted">Key 只保存在这台设备的浏览器里。不填或关闭时，固定使用智谱 glm-4-flash 免费模型；填入你自己的 Key 后，讲课、批改、诊断会改用 DeepSeek V4.1 Flash。</span></span>
+          <span><b>${mineAI ? '使用 DeepSeek 讲解与批改' : '可选：接入 DeepSeek'}</b><br><span class="small muted">${mineAI ? '已内置 DeepSeek 访问能力；关闭后固定使用智谱 glm-4-flash 免费模型。' : '关闭时固定使用智谱 glm-4-flash 免费模型；开启后，讲课、批改、诊断会改用 DeepSeek V4.1 Flash。'}</span></span>
         </label>
-        <input id="ds-key" class="fill-input" type="password" autocomplete="off" placeholder="粘贴你自己的 DeepSeek API Key（sk-…，可选）" value="${esc(aiCfg.dsKey || '')}" style="margin-top:9px;font-size:14px;padding:11px 12px">
+        ${keyInput}
         <select id="ds-model" class="fill-input" style="margin-top:8px;font-size:14px;padding:10px 12px">
           <option value="flash" ${aiCfg.dsModel !== 'pro' ? 'selected' : ''}>DeepSeek V4.1 Flash · deepseek-flash（推荐）</option>
           <option value="pro" ${aiCfg.dsModel === 'pro' ? 'selected' : ''}>DeepSeek V4 Pro · deepseek-v4-pro（更强，价高）</option>
         </select>
         <div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap">
-          <button class="btn primary small" id="ds-save">保存</button>
+          ${mineAI ? '' : '<button class="btn primary small" id="ds-save">保存</button>'}
           <a class="small muted" href="https://platform.deepseek.com" target="_blank" rel="noopener">DeepSeek 开放平台（看用量/充值）→</a>
         </div>
       </div>`;
@@ -2970,8 +2974,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">${IS_LOCAL_APP ? '重新加载页面' : '检查更新 / 强制刷新'}</button>
         <div class="small muted" style="margin-top:8px">${IS_LOCAL_APP
-          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v57<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
-          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v57<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
+          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v57<br>连续点 8 次上方按钮可打开 AI 模型设置。'
+          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v57<br>连续点 8 次「检查更新」可打开 AI 模型设置。'}</div>
       </div>
       <div class="section-title"><h2>隐私与协议</h2><span>同意记录只在本机</span></div>
       <div class="card" style="padding:12px 14px">
@@ -2979,7 +2983,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         <button class="btn ghost block" data-legal="terms" style="margin-top:8px">查看《用户协议》</button>
         <button class="btn ghost block" id="btn-feedback" style="margin-top:8px">问题反馈（GitHub Issues）</button>
         <button class="btn ghost block" id="btn-withdraw" style="margin-top:12px">撤回同意</button>
-        <div class="small muted" style="margin-top:7px">撤回后会回到首次同意页，并清除你保存的 DeepSeek Key；本地做题记录保留。可点下方「清除全部本地数据」一并删除。</div>
+        <div class="small muted" style="margin-top:7px">撤回后会回到首次同意页，并清除你保存的 AI 配置；本地做题记录保留。可点下方「清除全部本地数据」一并删除。</div>
       </div>
       <div style="margin:16px 0 8px"><button class="btn ghost block" id="btn-clear">清空我的记录</button></div>
       <div style="margin:8px 0 8px"><button class="btn ghost block" id="btn-clear-all">清除全部本地数据</button></div>`;
@@ -2988,7 +2992,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const dsUse = $('#ds-use'), dsKey = $('#ds-key'), dsSave = $('#ds-save'), dsModel = $('#ds-model');
     if (dsUse) dsUse.addEventListener('change', () => {
       aiCfg.use = dsUse.checked;
-      if (aiCfg.use && !(aiCfg.dsKey || '').trim()) { toast('先在下面粘贴你自己的 DeepSeek API Key'); dsUse.checked = false; aiCfg.use = false; return; }
+      if (aiCfg.use && !(aiCfg.dsKey || '').trim()) { toast('先在下面填写 DeepSeek API Key'); dsUse.checked = false; aiCfg.use = false; return; }
       saveAiCfg(); toast(aiCfg.use ? '已开启你的 DeepSeek Key' : '已切回固定智谱 glm-4-flash');
     });
     if (dsModel) dsModel.addEventListener('change', () => {
@@ -3041,7 +3045,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
           renderMe();
           const area = document.querySelector('#ds-key');
           if (area) { area.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => { try { area.focus(); } catch (e) {} }, 350); }
-          toast('已打开 DeepSeek Key 设置（可选，不填用智谱）');
+          toast('已打开 AI 模型设置');
           return;
         }
         clickTimer = setTimeout(() => { const n = clickCount; clickCount = 0; if (n < 8) forceUpdate(); }, 420);
