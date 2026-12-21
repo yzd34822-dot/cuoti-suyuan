@@ -23,6 +23,7 @@ layerBtn.addEventListener('click', () => {
 let provinces = null, provinceLayer = null, labelLayer = L.layerGroup().addTo(map), labelData = [], allLabels = [];
 const MUNI=new Set(['110000','120000','310000','500000']);
 const adminCache = new Map();
+const adminOutline = L.layerGroup().addTo(map);
 async function loadProvinces(){
   const r = await fetch('data/china_provinces.json'); provinces = await r.json();
   provinceLayer = L.geoJSON(provinces, {style:{color:'#ffffff', weight:1.1, opacity:.75, fill:false}, interactive:false}).addTo(map);
@@ -123,7 +124,7 @@ async function getProvAdmin(adcode){
 }
 async function resolveAdmin(lat,lng){
   if(!provinces) await loadProvinces();
-  const chain=[]; let failed=false;
+  const chain=[]; let failed=false, cityGeom=null, distGeom=null;
   let f=findFeature(provinces,lng,lat);
   if(!f) return {chain,failed};
   chain.push(f.properties);
@@ -137,18 +138,18 @@ async function resolveAdmin(lat,lng){
   if (cityFeat){
     const cf=children.find(x=>x.geometry && pointInFeature(x,lng,lat));
     if(!cf){ failed=true; return {chain,failed}; }
-    chain.push(cf.properties);
+    chain.push(cf.properties); cityGeom=cf.geometry;
     const arr=(pa.sub||{})[String(cf.properties.adcode)]||[];
     if(arr.length){
       const df=arr.find(x=>x.geometry && pointInFeature(x,lng,lat));
-      if(df) chain.push(df.properties); else failed=true;
+      if(df){ chain.push(df.properties); distGeom=df.geometry; } else failed=true;
     }
   } else {
     const df=children.find(x=>x.geometry && pointInFeature(x,lng,lat));
-    if(df) chain.push(df.properties);
+    if(df){ chain.push(df.properties); distGeom=df.geometry; }
     else { failed=true; }
   }
-  return {chain,failed};
+  return {chain,failed,cityGeom,distGeom};
 }
 function pointInFeature(f,lng,lat){
   const g=f.geometry; if(!g) return false;
@@ -241,6 +242,9 @@ async function query(lat,lng){
   const [adminR, elevR, climR] = await Promise.allSettled([resolveAdmin(lat,lng), getElevation(lat,lng), getClimate(lat,lng)]);
   if (my!==seq) return;
   const admin = adminR.status==='fulfilled' ? adminR.value : {chain:[]};
+  adminOutline.clearLayers();
+  if (admin.cityGeom) L.geoJSON({type:'Feature',geometry:admin.cityGeom,properties:{}},{style:{color:'#2b5bff',weight:2,opacity:.95,dashArray:'7 5',fillColor:'#2b5bff',fillOpacity:.035},interactive:false}).addTo(adminOutline);
+  if (admin.distGeom) L.geoJSON({type:'Feature',geometry:admin.distGeom,properties:{}},{style:{color:'#ff8a00',weight:2.4,opacity:.95,dashArray:'4 4',fillColor:'#ff8a00',fillOpacity:.04},interactive:false}).addTo(adminOutline);
   const chain = admin.chain || [];
   const failed = !!admin.failed;
   const last = chain.length ? chain[chain.length-1] : null;
