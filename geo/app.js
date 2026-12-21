@@ -6,6 +6,7 @@ const map = L.map('map', {zoomControl:false, attributionControl:true, minZoom:3,
 function fitChina(){ const mobile=innerWidth<640; map.fitBounds([[18,73],[54,135]], {paddingTopLeft:[0, mobile?46:20], paddingBottomRight:[0, mobile?Math.min(innerHeight*0.38,340):0]}); }
 setTimeout(fitChina, 250); window.addEventListener('resize', ()=>{ if(map.getZoom()<=5) fitChina(); });
 L.control.zoom({position:'bottomright'}).addTo(map);
+window.__diandiMap = map;
 
 // ---------- 底图 ----------
 const sat = L.tileLayer('https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}', {subdomains:'1234', maxZoom:18, attribution:'影像 © 高德地图'}).addTo(map);
@@ -27,6 +28,7 @@ async function loadProvinces(){
   provinceLayer = L.geoJSON(provinces, {style:{color:'#ffffff', weight:1.1, opacity:.75, fill:false}, interactive:false}).addTo(map);
   labelData = provinces.features.map(f=>{ const p=f.properties; const c=p.centroid||p.center; return c?{lat:c[1],lng:c[0],name:p.name}:null; }).filter(Boolean);
   try{ const lr=await fetch('data/admin_labels.json'); allLabels=await lr.json(); }catch(e){ allLabels=[]; }
+  window.__allLabels = allLabels;
   updateLabels();
 }
 function updateLabels(){
@@ -53,15 +55,15 @@ function updateLabels(){
 function placeLabels(items, level){
   const boxes=[]; const bounds=map.getBounds();
   for (const d of items){
-    if (!bounds.contains([d.lat,d.lng])) continue;
-    const pt=map.latLngToContainerPoint([d.lat,d.lng]);
+    if (!bounds.contains([d.lat,d.lon])) continue;
+    const pt=map.latLngToContainerPoint([d.lat,d.lon]);
     const short=(d.name||'').replace(/(壮族自治区|回族自治区|维吾尔自治区|自治区|特别行政区|省|市)$/,'');
     if (!short) continue;
     const w=short.length*11+8, h=17;
     const box=[pt.x-w/2,pt.y-h/2,pt.x+w/2,pt.y+h/2];
     if (boxes.some(b=>!(box[2]<b[0]||box[0]>b[2]||box[3]<b[1]||box[1]>b[3]))) continue;
     boxes.push(box);
-    L.marker([d.lat,d.lng], {icon:L.divIcon({className:'prov-label lbl-'+level,html:'<span>'+short+'</span>',iconSize:[w,h],iconAnchor:[w/2,h/2]}), interactive:false, keyboard:false}).addTo(labelLayer);
+    L.marker([d.lat,d.lon], {icon:L.divIcon({className:'prov-label lbl-'+level,html:'<span>'+short+'</span>',iconSize:[w,h],iconAnchor:[w/2,h/2]}), interactive:false, keyboard:false}).addTo(labelLayer);
   }
 }
 map.on('zoomend', updateLabels);
