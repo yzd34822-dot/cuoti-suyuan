@@ -8,23 +8,28 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  actions: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Generate offline lecture audio (Pro)
+      - name: Reuse offline lecture audio from v57 build
         env:
-          LECTURE_AUDIO_OUT: android/app/src/mine/assets/www/audio
-          LECTURE_MANIFEST: tools/lecture_manifest.json
-          VOX_WORKERS: '16'
+          GH_TOKEN: ${{ github.token }}
+          PRO_APK_PASSWORD: ${{ secrets.PRO_APK_PASSWORD }}
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg
-          python3 -m pip install --quiet requests
-          python3 tools/gen_lecture_audio.py
+          set -euo pipefail
+          gh run download 50514266376 -n cuoti-apks -D /tmp/old-apk
+          ENC="$(find /tmp/old-apk -type f -name 'app-mine-release.apk.enc' | head -1)"
+          test -n "$ENC"
+          openssl enc -d -aes-256-cbc -salt -pbkdf2 -iter 200000 -in "$ENC" -out /tmp/old-pro.apk -pass env:PRO_APK_PASSWORD
+          mkdir -p /tmp/old-audio android/app/src/mine/assets/www/audio
+          unzip -q /tmp/old-pro.apk 'assets/www/audio/*' -d /tmp/old-audio
+          cp -a /tmp/old-audio/assets/www/audio/. android/app/src/mine/assets/www/audio/
+          echo "audio files: $(find android/app/src/mine/assets/www/audio -name '*.ogg' | wc -l)"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -56,6 +61,19 @@ jobs:
           cd android/app/build/outputs/apk/mine/release
           openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -in app-mine-release.apk -out app-mine-release.apk.enc -pass env:PRO_APK_PASSWORD
           rm app-mine-release.apk
+      - name: Publish encrypted APK chunks for fast delivery
+        run: |
+          set -euo pipefail
+          BRANCH="artifact-v62-${GITHUB_RUN_ID}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          mkdir -p artifacts
+          split -b 18M -d -a 2 android/app/build/outputs/apk/mine/release/app-mine-release.apk.enc artifacts/pro-v62.part-
+          git add artifacts
+          git commit -m "chore: temporary encrypted Pro APK chunks ${GITHUB_RUN_ID}"
+          git push origin "$BRANCH"
+          echo "BRANCH=$BRANCH"
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
