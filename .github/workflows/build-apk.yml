@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 jobs:
@@ -54,6 +54,19 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           gradle assembleFreeRelease assembleMineRelease --no-daemon
           find app/build/outputs -name "*.apk" -exec ls -lh {} \;
+      - name: Publish APK chunks (fast CDN delivery)
+        run: |
+          set -euo pipefail
+          BRANCH="artifact-v1-9-10-${GITHUB_RUN_ID}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          mkdir -p artifacts
+          split -b 18M -d -a 2 android/app/build/outputs/apk/mine/release/app-mine-release.apk artifacts/pro-v1-9-10.part-
+          git add artifacts
+          git commit -m "chore: temporary APK chunks ${GITHUB_RUN_ID}"
+          git push origin "$BRANCH"
+          echo "BRANCH=$BRANCH"
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
