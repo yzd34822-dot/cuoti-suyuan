@@ -10,6 +10,7 @@ function cors(req) {
   const check = originAllowed(req);
   const h = corsHeaders(check.origin);
   h['Access-Control-Allow-Headers'] = CORS_HEADERS;
+  h['Access-Control-Allow-Methods'] = 'GET, POST, DELETE, OPTIONS';
   return { allowed: check.allowed, headers: h };
 }
 function clean(v, max) {
@@ -156,6 +157,15 @@ export default async function handler(req) {
     const rl = takeRateLimit(req, 'usage:get', 120, 60_000);
     if (!rl.ok) return json({ error: { code: 'RATE_LIMITED', message: 'too many requests' } }, 429, { ...c.headers, 'Retry-After': String(rl.retryAfter || 60) });
     return handleGet(req, c.headers);
+  }
+  if (req.method === 'DELETE') {
+    const expected = process.env.ADMIN_TOKEN || '';
+    const token = req.headers.get('x-admin-token') || '';
+    if (!expected || token !== expected) return json({ error: { code: 'ADMIN_UNAUTHORIZED', message: 'admin token incorrect' } }, 401, c.headers);
+    const uid = clean(new URL(req.url).searchParams.get('uid'), 64);
+    if (!uid) return json({ error: { code: 'MISSING_UID', message: 'missing uid' } }, 400, c.headers);
+    try { await getStore(STORE).delete('device:' + uid); } catch (e) { return json({ error: { code: 'DELETE_FAILED', message: 'delete failed' } }, 500, c.headers); }
+    return json({ ok: true }, 200, c.headers);
   }
   return json({ error: { code: 'METHOD_NOT_ALLOWED', message: 'method not allowed' } }, 405, c.headers);
 }
