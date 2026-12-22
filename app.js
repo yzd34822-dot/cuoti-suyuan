@@ -33,19 +33,27 @@
 
   const IS_MINE_APP = /CuotiMine/.test(navigator.userAgent || '');
   const IS_LOCAL_APP = /CuotiLocal\/1\.0/.test(navigator.userAgent || '') || /[?&]native=1(?:&|$)/.test(location.search);
+  const USE_LOCAL_LECTURE_AUDIO = IS_LOCAL_APP && IS_MINE_APP;
   const CONSENT_KEY = 'cuoti.consent';
   const AI_CONSENT_KEY = 'cuoti.aiConsent';
   const CONSENT_VERSION = '2026-12-16-v2';
 const TTS_URL = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/tts';
+const TEACH_TTS_URL = 'https://voice-preview--cuoti-suyuan.netlify.app/api/tts';
 let ttsOn = true;
 try { if (localStorage.getItem('cuoti.tts') === '0') ttsOn = false; } catch (e) {}
 let ttsQueue = [], ttsToken = 0, ttsAudio = null, ttsCancel = null, ttsRate = 1.25;
+let ttsProgress = { active: false, loading: false, token: 0, segment: 0, segments: 1, segChars: [], totalChars: 0, audio: null };
+const ttsBlobCache = new Map();
+let ttsWaitTimer = null, ttsWaitStart = 0;
 try {
   const savedRate = parseFloat(localStorage.getItem('cuoti.ttsRate') || '');
   if ([0.8, 1, 1.25, 1.5, 1.75].includes(savedRate)) ttsRate = savedRate;
 } catch (e) {}
 function stopTTS() {
   ttsToken++; ttsQueue = [];
+  setTtsWait(false);
+  ttsProgress.active = false;
+  ttsProgress.audio = null;
   if (ttsCancel) { try { ttsCancel(); } catch (e) {} ttsCancel = null; }
   if (ttsAudio) { try { ttsAudio.onended = null; ttsAudio.onerror = null; ttsAudio.pause(); } catch (e) {} ttsAudio = null; }
 }
@@ -85,8 +93,30 @@ function splitForTts(text, maxLen) {
   if (cur.trim()) segs.push(cur);
   return segs;
 }
+function ttsWaitText() {
+  const sec = Math.max(0, (Date.now() - ttsWaitStart) / 1000);
+  return '正在准备林老师语音 ' + sec.toFixed(1) + 's';
+}
+function setTtsWait(on) {
+  if (on) {
+    if (!ttsProgress.loading || !ttsWaitStart) { ttsProgress.loading = true; ttsWaitStart = Date.now(); }
+    if (!ttsWaitTimer) ttsWaitTimer = setInterval(() => {
+      const el = document.getElementById('lec-tts-wait-text');
+      if (el) el.textContent = ttsWaitText();
+    }, 200);
+    if (!document.getElementById('lec-tts-wait')) { try { toast('正在准备林老师语音，请稍等…'); } catch (e) {} }
+  } else {
+    ttsProgress.loading = false;
+    ttsWaitStart = 0;
+    if (ttsWaitTimer) { clearInterval(ttsWaitTimer); ttsWaitTimer = null; }
+  }
+  const box = document.getElementById('lec-tts-wait');
+  if (box) box.hidden = !ttsProgress.loading;
+  const txt = document.getElementById('lec-tts-wait-text');
+  if (txt && ttsProgress.loading) txt.textContent = ttsWaitText();
+}
 let lastSpokenText = '';
-async function speakText(text, onDone) {
+async function speakText(text, onDone, startFraction = 0) {
   stopTTS();
   if (!(await ensureAiConsent())) return;
   if (!ttsOn) return;
@@ -95,13 +125,45 @@ async function speakText(text, onDone) {
   lastSpokenText = text;
   const segs = splitForTts(clean, 140);
   const token = ++ttsToken;
-  const loadSeg = i => fetch(TTS_URL + '?lang=zh&text=' + encodeURIComponent(segs[i])).then(async r => {
+  startFraction = Math.max(0, Math.min(0.9999, Number(startFraction) || 0));
+  const totalChars = segs.reduce((n, s) => n + s.length, 0) || 1;
+  let startSeg = 0, startOffset = 0;
+  if (startFraction > 0) {
+    const target = startFraction * totalChars;
+    let acc = 0;
+    for (let i = 0; i < segs.length; i++) {
+      const len = segs[i].length;
+      if (target < acc + len || i === segs.length - 1) {
+        startSeg = i;
+        startOffset = len ? Math.max(0, Math.min(1, (target - acc) / len)) : 0;
+        break;
+      }
+      acc += len;
+    }
+  }
+  ttsProgress = {
+    active: true, loading: true, token, segment: startSeg, segments: segs.length,
+    segChars: segs.map(s => s.length),
+    totalChars,
+    audio: null,
+  };
+  setTtsWait(true);
+  const loadSeg = async i => {
+    const key = segs[i];
+    if (ttsBlobCache.has(key)) return ttsBlobCache.get(key);
+    const base = TTS_URL + '?lang=zh&text=' + encodeURIComponent(key);
+    // 优先用「林老师」原声（VoxCPM）；服务繁忙时再回退到默认语音。
+    let r = await fetch(base + '&provider=voxcpm');
+    if (!r.ok) r = await fetch(base);
     if (!r.ok) throw new Error('TTS HTTP ' + r.status);
-    return await r.blob();
-  });
-  let nextBlob = loadSeg(0);
+    const blob = await r.blob();
+    if (ttsBlobCache.size > 120) ttsBlobCache.clear();
+    ttsBlobCache.set(key, blob);
+    return blob;
+  };
+  let nextBlob = loadSeg(startSeg);
   nextBlob.catch(() => {});
-  for (let i = 0; i < segs.length; i++) {
+  for (let i = startSeg; i < segs.length; i++) {
     if (token !== ttsToken) return;
     try {
       const blob = await nextBlob;
@@ -114,6 +176,8 @@ async function speakText(text, onDone) {
       if (token !== ttsToken) { URL.revokeObjectURL(url); return; }
       await new Promise((res, rej) => {
         const a = new Audio(url); ttsAudio = a; try { a.playbackRate = ttsRate; } catch (e) {}
+        ttsProgress.segment = i;
+        ttsProgress.audio = a;
         let settled = false;
         const finish = () => { if (settled) return; settled = true; if (ttsCancel === cancel) ttsCancel = null; if (ttsAudio === a) ttsAudio = null; res(); };
         const cancel = () => { a.onended = null; a.onerror = null; try { a.pause(); } catch (e) {} URL.revokeObjectURL(url); finish(); };
@@ -121,18 +185,87 @@ async function speakText(text, onDone) {
         a.onended = () => { URL.revokeObjectURL(url); finish(); };
         a.onerror = () => { URL.revokeObjectURL(url); if (ttsCancel === cancel) ttsCancel = null; if (ttsAudio === a) ttsAudio = null; if (!settled) { settled = true; rej(new Error('音频播放失败')); } };
         if (token !== ttsToken) { cancel(); return; }
+        if (i === startSeg && startOffset > 0) {
+          const applyOffset = () => {
+            try {
+              const d = Number(a.duration);
+              if (isFinite(d) && d > 0) a.currentTime = Math.max(0, Math.min(d - 0.03, startOffset * d));
+            } catch (e) {}
+          };
+          if (a.readyState >= 1) applyOffset();
+          else a.addEventListener('loadedmetadata', applyOffset, { once: true });
+        }
         const pr = a.play();
+        if (pr && pr.then) pr.then(() => { if (i === startSeg) setTtsWait(false); }).catch(() => {});
         if (pr && pr.catch) pr.catch((e) => { if (settled) return; settled = true; rej(e); });
       });
       if (token !== ttsToken) return;
     } catch (e) {
       if (token !== ttsToken) return;
+      setTtsWait(false);
       console.warn('TTS 失败', e);
-      if (i === 0) toast('朗读加载失败：' + (e.message || e));
+      if (i === startSeg) toast('朗读加载失败：' + (e.message || e));
       return;
     }
   }
   if (token === ttsToken && onDone) onDone();
+}
+function playLocalLectureAudio(url, startFraction, onDone) {
+  return new Promise((resolve, reject) => {
+    const token = ++ttsToken;
+    const a = new Audio(url);
+    let settled = false;
+    let started = false;
+    const progress = { active: true, token, segment: 0, segments: 1, segChars: [1], totalChars: 1, audio: a };
+    ttsProgress = progress;
+    ttsAudio = a;
+    try { a.preload = 'auto'; a.playbackRate = ttsRate; } catch (e) {}
+    const cleanup = () => {
+      if (ttsAudio === a) ttsAudio = null;
+      if (ttsCancel === cancel) ttsCancel = null;
+    };
+    const cancel = () => {
+      if (settled) return;
+      settled = true;
+      try { a.onended = null; a.onerror = null; a.pause(); } catch (e) {}
+      cleanup();
+      resolve('cancel');
+    };
+    ttsCancel = cancel;
+    a.onended = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (onDone) { try { onDone(); } catch (e) {} }
+      resolve('done');
+    };
+    a.onerror = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error('本地朗读音频加载失败'));
+    };
+    const start = () => {
+      if (started) return;
+      started = true;
+      const f = Math.max(0, Math.min(0.9999, Number(startFraction) || 0));
+      if (f > 0) {
+        try {
+          const d = Number(a.duration);
+          if (isFinite(d) && d > 0) a.currentTime = Math.max(0, Math.min(d - 0.03, f * d));
+        } catch (e) {}
+      }
+      const pr = a.play();
+      if (pr && pr.catch) pr.catch((e) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(e);
+      });
+    };
+    if (a.readyState >= 1) start();
+    else a.addEventListener('loadedmetadata', start, { once: true });
+  });
 }
 function slideSpeechText(p, idx) {
   if (!p) return '';
@@ -173,7 +306,7 @@ let aiCfg = { dsKey: '', use: false };
 try { aiCfg = Object.assign(aiCfg, JSON.parse(localStorage.getItem('cuoti.ai') || '{}')); } catch (e) {}
 let aiPanelOpen = false;
 try { aiPanelOpen = localStorage.getItem('cuoti.showAi') === '1'; } catch (e) {}
-function aiPanelVisible() { return IS_MINE_APP || aiPanelOpen; }
+function aiPanelVisible() { return aiPanelOpen; }
 function saveAiCfg() { try { localStorage.setItem('cuoti.ai', JSON.stringify(aiCfg)); } catch (e) {} }
 // 支持 #dskey=xxx 一键绑定 DeepSeek（hash 不会发到服务器，保存后立刻从地址栏清掉）
 try {
@@ -248,6 +381,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   let view = 'home';
   let session = null;
   let lecture = null;
+  let teachCall = null;
+  let lecTimelineTimer = null;
   let sheetOpen = false;
 
   function toast(msg) {
@@ -265,6 +400,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   /* ---------- 导航 ---------- */
   function nav(v) {
     view = v; sheetOpen = false; $('#sheet').classList.add('hidden');
+    if (v !== 'teach' && teachCall) teachStopCall();
     if (v !== 'lecture') { const cr = document.getElementById('classroom'); if (cr) cr.remove(); document.body.classList.remove('classroom-on'); }
     stopTTS(); mapActive = false; if (mapRaf) { cancelAnimationFrame(mapRaf); mapRaf = 0; }
     document.querySelectorAll('#tabbar button').forEach(b => {
@@ -277,6 +413,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     else if (v === 'photo') renderPhoto();
     else if (v === 'quiz') renderQuiz();
     else if (v === 'lecture') renderLecture();
+    else if (v === 'teach') renderTeach();
     window.scrollTo({ top: 0 });
   }
 
@@ -304,7 +441,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   }
   function openLegalDoc(kind) {
     const page = kind === 'terms' ? 'terms.html' : 'privacy.html';
-    const title = kind === 'terms' ? '知源用户协议' : '知源隐私政策';
+    const title = kind === 'terms' ? '题脉用户协议' : '题脉隐私政策';
     const old = document.getElementById('legal-mask'); if (old) old.remove();
     const mask = document.createElement('div');
     mask.id = 'legal-mask'; mask.className = 'legal-mask';
@@ -329,8 +466,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const mask = document.createElement('div');
     mask.id = 'consent-mask'; mask.className = 'consent-mask';
     mask.innerHTML = `<div class="consent-card">
-      <div class="consent-brand"><span class="logo">源</span><span class="brand-name">知源</span></div>
-      <h2>欢迎使用知源</h2>
+      <div class="consent-brand"><span class="logo">脉</span><span class="brand-name">题脉</span></div>
+      <h2>欢迎使用题脉</h2>
       <p>开始前，请阅读并同意以下协议。点击“同意并进入”即表示你已阅读并同意《用户协议》和《隐私政策》，其中包括使用 AI 讲解、拍照批改、语音输入/朗读时，将必要的文字、图片、语音发送给第三方服务处理（可能涉及跨境传输）。我们只会在你主动使用对应功能时申请相机、麦克风权限。</p>
       <div class="consent-legal-links">
         <button type="button" data-legal="terms">《用户协议》</button>
@@ -369,7 +506,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     let html = `
       <section class="hero fade">
         <div class="hero-grid"></div>
-        <div class="hero-kicker">知源 · 初中数学</div>
+        <div class="hero-kicker">题脉 · 初中数学</div>
         <h1>先做一套 18 题，<br>再补你真正<em>没懂的地方</em>。</h1>
         <p>选年级自动组卷：选择 12 题 + 填空 6 题。做完后统一批改，并按错题推荐相关练习。</p>
         <div class="hero-foot"><span>人教版 · 七上到九下</span><span>${D.questions.length} 道题</span><span>${D.concepts.length} 个概念</span></div>
@@ -951,7 +1088,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     return out;
   }
 
-  // 讯飞鉴权由知源自己的云函数签发，讯飞 APIKey/APISecret 不进入前端。
+  // 讯飞鉴权由题脉自己的云函数签发，讯飞 APIKey/APISecret 不进入前端。
   const XF_AUTH_ENDPOINT = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/xf-auth';
   async function xfAuth() {
     const ctl = new AbortController();
@@ -2208,6 +2345,171 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   }
   const lecBooksLoaded = {};
   function lectureMeta(cid) { try { return (window.CUOTI_LECTURE_META || {})[cid] || null; } catch (e) { return null; } }
+  function lecClock(sec) {
+    sec = Math.max(0, Math.floor(Number(sec) || 0));
+    const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    const mm = String(m).padStart(2, '0'), ss = String(s).padStart(2, '0');
+    return h ? h + ':' + mm + ':' + ss : mm + ':' + ss;
+  }
+  function lectureTimelineInfo() {
+    if (!lecture || !lecture.slides || !lecture.slides.length) return null;
+    const slides = lecture.slides;
+    const weights = slides.map(s => Math.max(18, lectureText(s).length));
+    const sum = weights.reduce((n, w) => n + w, 0) || 1;
+    const chars = sum;
+    const meta = lectureMeta(lecture.cid);
+    const metaSec = meta && Number(meta.minutes) > 0 ? Number(meta.minutes) * 60 : 0;
+    const total = Math.max(8, metaSec || (chars / 5 + slides.length * 0.9));
+    const starts = [];
+    let acc = 0;
+    for (const w of weights) { starts.push(acc / sum * total); acc += w; }
+    return { total, starts, weights, sum };
+  }
+  function lectureSlideAtTime(tl, time) {
+    const t = Math.max(0, Math.min(tl.total, time));
+    let acc = 0;
+    for (let i = 0; i < tl.weights.length; i++) {
+      const dur = tl.total * tl.weights[i] / tl.sum;
+      if (t < acc + dur || i === tl.weights.length - 1) return i;
+      acc += dur;
+    }
+    return tl.weights.length - 1;
+  }
+  function lectureSlideFraction() {
+    if (!ttsProgress.active || !ttsProgress.audio) return 0;
+    const a = ttsProgress.audio;
+    const d = Number(a.duration);
+    if (!isFinite(d) || d <= 0) return 0;
+    const segChars = ttsProgress.segChars || [];
+    const before = segChars.slice(0, ttsProgress.segment).reduce((n, x) => n + x, 0);
+    const cur = segChars[ttsProgress.segment] || 0;
+    const part = Math.max(0, Math.min(1, (a.currentTime || 0) / d)) * cur;
+    return Math.max(0, Math.min(1, (before + part) / (ttsProgress.totalChars || 1)));
+  }
+  function lectureTimeNow(tl) {
+    const idx = Math.max(0, Math.min((lecture.slides || []).length - 1, lecture.idx || 0));
+    const slideDur = tl.total * tl.weights[idx] / tl.sum;
+    let frac = 0;
+    if (lecture.finished && !lecture.speaking && !lecture.paused) frac = 1;
+    else if (lecture.speaking || lecture.paused) frac = lectureSlideFraction();
+    return tl.starts[idx] + slideDur * frac;
+  }
+  function setLectureTimelineUI(tl, time, idx) {
+    const fill = document.getElementById('lec-tl-fill');
+    const thumb = document.getElementById('lec-tl-thumb');
+    const now = document.getElementById('lec-tl-now');
+    const page = document.getElementById('lec-tl-page');
+    const total = document.getElementById('lec-tl-total');
+    const track = document.getElementById('lec-tl-track');
+    if (!fill || !thumb || !now || !track) return;
+    const ratio = Math.max(0, Math.min(1, time / tl.total));
+    fill.style.width = (ratio * 100).toFixed(2) + '%';
+    thumb.style.left = (ratio * 100).toFixed(2) + '%';
+    now.textContent = lecClock(time);
+    if (page) page.textContent = '第 ' + (idx + 1) + ' / ' + tl.weights.length + ' 页';
+    if (total) total.textContent = lecClock(tl.total);
+    track.setAttribute('aria-valuenow', String(Math.round(time)));
+    track.setAttribute('aria-valuetext', '第 ' + (idx + 1) + ' 页，' + lecClock(time));
+  }
+  function hideLectureBubble() {
+    const b = document.getElementById('lec-tl-bubble');
+    if (!b) return;
+    b.style.opacity = '0';
+    b.style.visibility = 'hidden';
+  }
+  function showLecturePreview(tl, ratio) {
+    const time = ratio * tl.total;
+    const idx = lectureSlideAtTime(tl, time);
+    setLectureTimelineUI(tl, time, idx);
+    const b = document.getElementById('lec-tl-bubble');
+    if (b) {
+      b.textContent = lecClock(time) + ' · 第 ' + (idx + 1) + ' 页';
+      b.style.left = (ratio * 100).toFixed(2) + '%';
+      b.style.opacity = '1';
+      b.style.visibility = 'visible';
+    }
+  }
+  function updateLectureTimeline() {
+    if (!lecture || view !== 'lecture' || !lecture.slides || !lecture.slides.length) return;
+    const track = document.getElementById('lec-tl-track');
+    if (!track) return;
+    if (lecture.dragging || lecture.hovering) return;
+    const tl = lectureTimelineInfo();
+    if (!tl) return;
+    const idx = Math.max(0, Math.min(lecture.slides.length - 1, lecture.idx || 0));
+    setLectureTimelineUI(tl, lectureTimeNow(tl), idx);
+    hideLectureBubble();
+  }
+  function seekLectureTo(tl, ratio) {
+    const time = Math.max(0, Math.min(1, ratio)) * tl.total;
+    const idx = lectureSlideAtTime(tl, time);
+    const slideDur = tl.total * tl.weights[idx] / tl.sum || 1;
+    const local = Math.max(0, Math.min(1, (time - tl.starts[idx]) / slideDur));
+    lectureGo(idx, local);
+  }
+  function bindLectureTimeline(root) {
+    const track = root.querySelector('#lec-tl-track');
+    if (!track) return;
+    const tl = lectureTimelineInfo();
+    if (!tl) return;
+    const ratioAt = (ev) => {
+      const r = track.getBoundingClientRect();
+      const horizontal = r.width >= r.height;
+      const raw = horizontal ? (ev.clientX - r.left) : (ev.clientY - r.top);
+      return Math.max(0, Math.min(1, raw / (horizontal ? (r.width || 1) : (r.height || 1))));
+    };
+    track.addEventListener('pointerdown', (ev) => {
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      lecture.dragging = true;
+      lecture.hovering = false;
+      track.classList.add('dragging');
+      try { track.setPointerCapture(ev.pointerId); } catch (e) {}
+      showLecturePreview(tl, ratioAt(ev));
+      ev.preventDefault();
+    });
+    track.addEventListener('pointermove', (ev) => {
+      if (lecture.dragging) { showLecturePreview(tl, ratioAt(ev)); return; }
+      lecture.hovering = true;
+      showLecturePreview(tl, ratioAt(ev));
+    });
+    const endDrag = (ev, commit) => {
+      if (!lecture.dragging) return;
+      lecture.dragging = false;
+      lecture.hovering = false;
+      track.classList.remove('dragging');
+      hideLectureBubble();
+      const ratio = ratioAt(ev);
+      if (commit) seekLectureTo(tl, ratio);
+      else updateLectureTimeline();
+    };
+    track.addEventListener('pointerup', (ev) => endDrag(ev, true));
+    track.addEventListener('pointercancel', (ev) => endDrag(ev, false));
+    track.addEventListener('pointerleave', () => {
+      if (lecture.dragging) return;
+      lecture.hovering = false;
+      hideLectureBubble();
+      updateLectureTimeline();
+    });
+    track.addEventListener('keydown', (ev) => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) return;
+      ev.preventDefault();
+      const tlNow = lectureTimelineInfo();
+      if (!tlNow) return;
+      let ratio = lectureTimeNow(tlNow) / tlNow.total;
+      if (ev.key === 'ArrowLeft') ratio -= 0.05;
+      else if (ev.key === 'ArrowRight') ratio += 0.05;
+      else if (ev.key === 'Home') ratio = 0;
+      else if (ev.key === 'End') ratio = 1;
+      seekLectureTo(tlNow, Math.max(0, Math.min(1, ratio)));
+    });
+  }
+  function startLectureTimelineTimer() {
+    if (lecTimelineTimer) return;
+    lecTimelineTimer = setInterval(() => {
+      if (view !== 'lecture' || !lecture) return;
+      updateLectureTimeline();
+    }, 200);
+  }
   function loadLectureBook(prefix) {
     if (lecBooksLoaded[prefix]) return Promise.resolve();
     return new Promise(resolve => {
@@ -2223,7 +2525,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     stopTTS();
     const cache = lecCache()[cid];
     const from = view;
-    lecture = { cid, from, title: (cache && cache.title) || c.name, slides: cache ? cache.slides : [], source: cache && cache.source, idx: 0, loading: true, error: '', answers: {}, auto: true, speaking: false, askDraft: '', followups: [], askBusy: false };
+    lecture = { cid, from, title: (cache && cache.title) || c.name, slides: cache ? cache.slides : [], source: cache && cache.source, idx: 0, loading: true, error: '', answers: {}, auto: true, speaking: false, paused: false, finished: false, dragging: false, hovering: false, seekStart: 0, askDraft: '', followups: [], askBusy: false };
     view = 'lecture'; nav('lecture');
     tryFullLandscape().then(() => { if (lecture && view === 'lecture') renderLecture(); });
     // 1) 预置课件（静态数据，按册懒加载，秒开、不调用模型）
@@ -2272,27 +2574,42 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   function lecturePlay() {
     if (!lecture || view !== 'lecture' || !lecture.slides || !lecture.slides.length) return;
     lecture.idx = Math.min(Math.max(0, lecture.idx || 0), lecture.slides.length - 1);
+    lecture.paused = false;
+    lecture.finished = false;
     const s = lecture.slides[lecture.idx];
+    const startFraction = Math.max(0, Math.min(0.9999, Number(lecture.seekStart) || 0));
+    lecture.seekStart = 0;
     if (!ttsOn) { ttsOn = true; try { localStorage.setItem('cuoti.tts', '1'); } catch (e) {} }
     stopTTS();
     lecture.speaking = true;
     const pb = $('#lec-play'); if (pb) pb.textContent = '⏸';
     const lecAt = lecture, idxAt = lecture.idx;
-    speakText(lectureText(s), () => {
+    const onDone = () => {
       if (lecture !== lecAt || lecture.idx !== idxAt || !lecture) return;
       lecture.speaking = false;
+      lecture.paused = false;
+      lecture.finished = true;
       const cur = lecture.slides[lecture.idx];
       const blocked = cur && cur.kind === 'quiz' && !lecture.answers[lecture.idx];
       const isExplore = cur && cur.layout === 'explore';
       if (lecture.auto && !blocked && !isExplore && lecture.idx < lecture.slides.length - 1) {
         lectureGo(lecture.idx + 1);
       } else { const b = $('#lec-play'); if (b) b.textContent = '▶'; }
-    });
+    };
+    if (USE_LOCAL_LECTURE_AUDIO) {
+      const localUrl = 'audio/' + encodeURIComponent(lecture.cid) + '_' + lecture.idx + '.ogg';
+      playLocalLectureAudio(localUrl, startFraction, onDone).catch(() => {
+        if (lecture !== lecAt || lecture.idx !== idxAt || !lecture || !lecture.speaking) return;
+        speakText(lectureText(s), onDone, startFraction);
+      });
+    } else {
+      speakText(lectureText(s), onDone, startFraction);
+    }
   }
-  function lectureGo(n) {
+  function lectureGo(n, startFraction = 0) {
     if (!lecture || !lecture.slides || !lecture.slides.length) return;
     n = Math.min(Math.max(0, n), lecture.slides.length - 1);
-    stopTTS(); lecture.speaking = false; lecture.idx = n; renderLecture();
+    stopTTS(); lecture.speaking = false; lecture.paused = false; lecture.finished = false; lecture.dragging = false; lecture.hovering = false; lecture.seekStart = Math.max(0, Math.min(1, Number(startFraction) || 0)); lecture.idx = n; renderLecture();
     if (ttsOn) lecturePlay(); else { const pb = $('#lec-play'); if (pb) pb.textContent = '▶'; }
   }
   async function sendLectureAsk() {
@@ -2300,7 +2617,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const ta = $('#lec-ask'); if (ta) lecture.askDraft = ta.value;
     const ask = (lecture.askDraft || '').trim();
     if (!ask) { toast('先写/说一下你哪里不懂'); return; }
-    stopTTS(); lecture.speaking = false;
+    stopTTS(); lecture.speaking = false; lecture.paused = false;
     lecture.askBusy = true; renderLecture();
     try {
       const c = byId[lecture.cid] || {};
@@ -2329,7 +2646,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   function lecSlideBody(s) {
     if (s.layout === 'cover') {
       return `<div class="lec-cover">
-        <div class="lec-cover-kicker">知源 · 互动网课</div>
+        <div class="lec-cover-kicker">题脉 · 互动网课</div>
         <h1 class="lec-cover-title">${esc(s.title || '')}</h1>
         ${s.lead ? `<p class="lec-cover-lead">${esc(s.lead)}</p>` : ''}
         ${(s.lines && s.lines.length) ? `<div class="lec-chips">` + s.lines.map(l => `<span>${esc(l)}</span>`).join('') + `</div>` : ''}
@@ -2472,7 +2789,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const s = slides[idx];
     if (lecture.loading) {
       root.innerHTML = `<div class="cr-loading">
-        <div class="cr-loading-kicker">知源 · 互动网课</div>
+        <div class="cr-loading-kicker">题脉 · 互动网课</div>
         <h2 class="serif">${esc(c.name || lecture.title)}</h2>
         <div class="loading" style="justify-content:center"><span class="dotsp"><i></i><i></i><i></i></span> AI 老师正在备课…</div>
         <div class="small muted">正在围绕「${esc(c.name || '')}」安排讲解、例题、互动探究和随堂练</div>
@@ -2496,10 +2813,27 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const sideOpen = lecture.sideOpen !== false;
     const chatOpen = !!lecture.chatOpen;
     const isFs = window.CuotiNative ? (lecture.fullscreen !== false) : !!document.fullscreenElement;
+    const tlInfo = lectureTimelineInfo();
+    const tlMarks = tlInfo ? tlInfo.starts.slice(1).map(
+      t => `<i class="lec-tl-mark" style="left:${(t / tlInfo.total * 100).toFixed(2)}%"></i>`
+    ).join('') : '';
     root.innerHTML = `<div class="cr-main">
       <div class="cr-stage-area">
+        <div class="lec-tts-wait" id="lec-tts-wait" ${ttsProgress.loading ? '' : 'hidden'}><span class="tts-spin"></span><span id="lec-tts-wait-text">${ttsProgress.loading ? ttsWaitText() : '正在准备林老师语音'}</span></div>
         <div class="cr-slide-wrap">${crSlideHtml(s)}</div>
-        <div class="cr-progress"><i style="width:${((idx + 1) / slides.length * 100).toFixed(1)}%"></i></div>
+        <div class="lec-tl" id="lec-tl">
+          <div class="lec-tl-head">
+            <span id="lec-tl-now">00:00</span>
+            <span id="lec-tl-page">第 ${idx + 1} / ${slides.length} 页</span>
+            <span id="lec-tl-total">${tlInfo ? lecClock(tlInfo.total) : ''}</span>
+          </div>
+          <div class="lec-tl-track" id="lec-tl-track" role="slider" tabindex="0" aria-label="网课进度" aria-valuemin="0" aria-valuemax="${tlInfo ? Math.round(tlInfo.total) : 0}" aria-valuenow="0">
+            <div class="lec-tl-fill" id="lec-tl-fill"></div>
+            <div class="lec-tl-thumb" id="lec-tl-thumb"></div>
+            ${tlMarks}
+            <div class="lec-tl-bubble" id="lec-tl-bubble"></div>
+          </div>
+        </div>
       </div>
       <aside class="cr-side ${sideOpen ? '' : 'closed'}">
         <div class="cr-side-head"><b>${esc(lecture.title || c.name)}</b><span>${slides.length} 页${lectureMeta(lecture.cid) ? ' · 约 ' + lectureMeta(lecture.cid).minutes + ' 分钟' : ''}</span></div>
@@ -2521,7 +2855,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       </div>
       <div class="cr-bar-center">
         <button class="cr-ico ${ttsOn ? 'on' : ''}" id="cr-voice" title="朗读开关">${ttsOn ? '🔊' : '🔇'}</button>
-        <div class="cr-ta"><span class="cr-avatar">源</span><span class="cr-ta-name">知源老师</span></div>
+        <div class="cr-ta"><span class="cr-avatar">脉</span><span class="cr-ta-name">题脉老师</span></div>
       </div>
       <div class="cr-bar-right">
         <button class="cr-ico ${sideOpen ? 'on' : ''}" id="cr-side-btn" title="课件目录">☰</button>
@@ -2544,14 +2878,24 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const prev = root.querySelector('#lec-prev'); if (prev) prev.addEventListener('click', () => lectureGo((lecture.idx || 0) - 1));
     const next = root.querySelector('#lec-next'); if (next) next.addEventListener('click', () => lectureGo((lecture.idx || 0) + 1));
     const play = root.querySelector('#lec-play'); if (play) play.addEventListener('click', () => {
-      if (lecture.speaking) { stopTTS(); lecture.speaking = false; renderLecture(); }
-      else lecturePlay();
+      if (lecture.speaking) {
+        if (ttsAudio) {
+          try { ttsAudio.pause(); } catch (e) {}
+          lecture.speaking = false; lecture.paused = true;
+        } else { stopTTS(); lecture.speaking = false; lecture.paused = false; }
+        renderLecture();
+      } else if (lecture.paused && ttsAudio) {
+        lecture.paused = false; lecture.speaking = true;
+        const pr = ttsAudio.play();
+        if (pr && pr.catch) pr.catch(() => {});
+        renderLecture();
+      } else lecturePlay();
     });
     const auto = root.querySelector('#lec-auto'); if (auto) auto.addEventListener('change', () => { lecture.auto = auto.checked; });
     root.querySelectorAll('[data-lec-go]').forEach(b => b.addEventListener('click', () => lectureGo(+b.dataset.lecGo)));
     root.querySelectorAll('[data-quiz-opt]').forEach(b => b.addEventListener('click', () => {
       if (lecture.answers[idx]) return;
-      stopTTS(); lecture.speaking = false;
+      stopTTS(); lecture.speaking = false; lecture.paused = false;
       const sel = b.dataset.quizOpt;
       lecture.answers[idx] = { sel, ok: sel === s.answer };
       const a = lecture.answers[idx];
@@ -2573,10 +2917,11 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       try { localStorage.setItem('cuoti.ttsRate', String(ttsRate)); } catch (e) {}
       speed.textContent = String(ttsRate).replace(/^0\./, '.') + 'x';
       if (lecture.speaking) { stopTTS(); lecture.speaking = false; lecturePlay(); }
+      else if (lecture.paused && ttsAudio) { try { ttsAudio.playbackRate = ttsRate; } catch (e) {} }
     });
     const voice = root.querySelector('#cr-voice'); if (voice) voice.addEventListener('click', () => {
       ttsOn = !ttsOn; try { localStorage.setItem('cuoti.tts', ttsOn ? '1' : '0'); } catch (e) {}
-      if (!ttsOn) { stopTTS(); lecture.speaking = false; renderLecture(); }
+      if (!ttsOn) { stopTTS(); lecture.speaking = false; lecture.paused = false; lecture.finished = false; renderLecture(); }
       else lecturePlay();
     });
     const rot = root.querySelector('#cr-rotate'); if (rot) rot.addEventListener('click', async () => {
@@ -2599,13 +2944,536 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       lecture.fullscreen = !!document.fullscreenElement;
       renderLecture();
     });
+    bindLectureTimeline(root);
+    startLectureTimelineTimer();
+    updateLectureTimeline();
   }
   function lectureBack() {
+    if (lecTimelineTimer) { clearInterval(lecTimelineTimer); lecTimelineTimer = null; }
     stopTTS();
     leaveClassroomRoot();
     if (lecture && lecture.from === 'quiz' && session) { view = 'quiz'; nav('quiz'); return; }
     if (lecture) currentConcept = lecture.cid;
     view = 'concept'; nav('concept');
+  }
+
+  /* ================= 讲题 · AI同学 ================= */
+  const TEACH_VOICES = [
+    { id: 'zh-CN-XiaoxiaoNeural', name: '晓晓 · 女声（推荐）' },
+    { id: 'zh-CN-XiaoyiNeural', name: '小艺 · 女声' },
+    { id: 'zh-CN-YunxiNeural', name: '云希 · 男声' },
+    { id: 'zh-CN-YunxiaNeural', name: '云夏 · 男声' }
+  ];
+  let teachGrade = '';
+  let teachMode = '';
+  let teachVoice = 'zh-CN-XiaoxiaoNeural';
+  try { const v = localStorage.getItem('cuoti.teachVoice'); if (TEACH_VOICES.some(x => x.id === v)) teachVoice = v; } catch (e) {}
+  let teachSeq = 0;
+  let teachTTSAudio = null, teachTTSToken = 0, teachTTSAbort = null, teachTTSCancel = null;
+
+  const TEACH_GEN_SYS = '你是初中数学出题老师。根据学生做错的原题，出一道同知识点、同难度、换数字或情境的同类选择题（不能照抄原题）。要求：题目数学上严格正确；必须是四选一选择题；答案唯一；数学符号用 Unicode（² ³ √ ≤ ≥ ≠ π ° ∠ △ ∽ × ÷），禁止 LaTeX 和反斜杠。只输出 JSON：{"type":"choice","stem":"题干","options":["A选项内容","B选项内容","C选项内容","D选项内容"],"answer":"A/B/C/D","explain":"2-3句解析","difficulty":2}。';
+  const TEACH_CHAT_SYS = '你是“小脉同学”，一个和用户一起做数学题的初中生，不是老师。你刚才故意选了一个错误答案，现在用户在给你讲题。规则：1. 只有对方真正讲清楚了你错在哪里、并说出正确思路时，understood 才为 true；否则 understood 为 false，并继续用一个同学口吻追问具体问题。2. 你每次只说 1 到 2 个短句，口语化；不要说“首先、其次、根据题意、我来讲讲”等老师话；不要长篇讲解；不要把完整正确答案直接说出来。3. 不要输出思考过程、判断过程或隐藏字段，只返回 JSON：{"say":"你要对同学说的话","understood":false}。say 是你要说的话，不要把 understood 写进 say。';
+  const TEACH_VERIFY_SYS = '你是严谨的初中数学审题老师。请独立重新推导题目，检查题干是否成立、选项是否有唯一正确答案。只输出 JSON：{"ok":true,"answer":"正确选项字母（A/B/C/D）"}。';
+
+  function teachErr(e) {
+    const m = String((e && e.message) || e || '');
+    if (m.indexOf('DS_OFF') >= 0) return '请先在「我的 → AI模型」开启 DeepSeek';
+    if (m.indexOf('NO_MIC') >= 0 || m.indexOf('NotAllowedError') >= 0) return '没有麦克风权限，可以在系统设置里允许，也可以先用打字';
+    if (m.indexOf('VOICE_AUTH') >= 0) return '语音识别鉴权失败，可以直接打字';
+    return m || '出了点问题，请再试一次';
+  }
+  async function teachDS(system, user, maxTokens) {
+    if (!dsEnabled()) throw new Error('DS_OFF');
+    if (!(await ensureAiConsent())) throw new Error('请先同意 AI 使用协议');
+    return await dsChat(system, user, maxTokens || 800);
+  }
+  function teachWrongs(grade) {
+    const seen = new Set(); const out = [];
+    for (let i = store.records.length - 1; i >= 0; i--) {
+      const r = store.records[i];
+      if (r.correct) continue;
+      const q = qById[r.qid];
+      if (q && q.grade === grade && !seen.has(q.id)) { seen.add(q.id); out.push(q); }
+    }
+    return out;
+  }
+  function teachOpts(q) { return (q.options || []).map((o, i) => 'ABCD'[i] + '. ' + o).join('\n'); }
+  function teachTemplate(q) {
+    return `题目：${q.stem}\n选项：\n${teachOpts(q)}\n正确答案：${q.answer}\n解析：${q.explain || ''}`;
+  }
+  async function teachVerify(q) {
+    try {
+      const v = await teachDS(TEACH_VERIFY_SYS, teachTemplate(q) + '\n\n请独立检查这道题。', 500);
+      const ok = v && (v.ok === true || String(v.ok).toLowerCase() === 'true');
+      const a = normalizeAns(v && v.answer || '');
+      const b = normalizeAns(q.answer || '');
+      return !!(ok && (!a || a === b));
+    } catch (e) { return false; }
+  }
+  function teachWrongChoice(q) {
+    const letters = ['A', 'B', 'C', 'D'];
+    const right = String(q.answer || '').trim().toUpperCase()[0];
+    const wrongs = letters.filter(x => x !== right);
+    return wrongs[Math.floor(Math.random() * wrongs.length)];
+  }
+  function teachOpening(q, wrong) {
+    return `诶，这道题我选了 ${wrong} 呀。我觉得我算得挺顺的，你帮我看看我错在哪儿了？`;
+  }
+  async function teachGenerateSimilar(src) {
+    const cnames = Object.keys(src.concepts || {}).map(id => byId[id] && byId[id].name).filter(Boolean).join('、');
+    const user = `原题（${src.grade || ''}，难度 ${src.difficulty || 2}）：${src.stem}\n${teachOpts(src)}\n原题正确答案：${src.answer}\n知识点：${cnames}\n${src.explain ? '原题解析：' + src.explain : ''}\n\n请出一道同知识点、同难度的四选一选择题。`;
+    for (let n = 0; n < 2; n++) {
+      try {
+        const g = await teachDS(TEACH_GEN_SYS, user, 800);
+        g.type = 'choice';
+        const cand = validateGen(g, src);
+        if (!cand || cand.type !== 'choice') continue;
+        if (await teachVerify(cand)) {
+          cand.grade = src.grade; cand.chapter = src.chapter; cand.prefix = src.prefix || '';
+          cand.concepts = Object.assign({}, src.concepts || {});
+          return cand;
+        }
+      } catch (e) { console.warn('teach gen failed', e); }
+    }
+    return null;
+  }
+  async function teachPrepare(grade, mode) {
+    if (mode === 'wrong') {
+      const ws = teachWrongs(grade);
+      if (!ws.length) throw new Error('这个年级还没有错题');
+      const picks = shuffle(ws).slice(0, 3);
+      for (const q of picks) {
+        const nq = await teachGenerateSimilar(q);
+        if (nq) return nq;
+      }
+      throw new Error('AI 这次没出成同类题，请再试一次');
+    }
+    const pool = D.questions.filter(q => q.grade === grade && q.type === 'choice' && q.stem && q.answer && (q.options || []).length === 4 && !String(q.id).startsWith('gen_'));
+    const picks = shuffle(pool).slice(0, 4);
+    for (const q of picks) {
+      if (await teachVerify(q)) return q;
+    }
+    throw new Error('这次抽到的题没通过校验，请再试一次');
+  }
+  function teachRenderSelection() {
+    const grades = ['七上', '七下', '八上', '八下', '九上', '九下'];
+    const ready = dsEnabled();
+    let html = `<div class="teach-head"><h2>讲题</h2><p>AI 同学故意答错，轮到你把它讲明白。<br>只有数学，先用声音和字幕聊。</p></div>`;
+    html += `<div class="teach-step">① 先选年级 <small>你现在学哪一册？</small></div><div class="teach-grade-grid">`;
+    grades.forEach(g => {
+      const n = teachWrongs(g).length;
+      html += `<button class="teach-grade ${teachGrade === g ? 'on' : ''}" data-tg="${g}"><b>${g}</b><span>${n ? n + ' 道错题记录' : '还没有错题'}</span><i>✓</i></button>`;
+    });
+    html += `</div>`;
+    if (teachGrade) {
+      const n = teachWrongs(teachGrade).length;
+      html += `<div class="teach-step">② 选择出题方式 <small>${teachGrade}</small></div><div class="teach-mode-grid">
+        <button class="teach-mode ${teachMode === 'free' ? 'on' : ''}" data-tm="free"><span class="mi">🎲</span><b>体验模式</b><span>从 ${teachGrade} 随机抽一道题，先体验讲题。</span></button>
+        <button class="teach-mode ${teachMode === 'wrong' ? 'on' : ''}" data-tm="wrong" ${n ? '' : 'disabled'}><span class="mi">📌</span><b>我的错题</b><span>${n ? '针对你在这个年级的错题，AI 出一道同类题。' : '这个年级还没有错题。'}</span>${n ? '<em>' + n + ' 道错题可用</em>' : ''}</button>
+      </div>
+      <div class="teach-row"><div><b>声音</b><small>默认用晓晓；也可以换男生。</small></div><select class="teach-select" id="teach-voice-sel">${TEACH_VOICES.map(v => `<option value="${v.id}" ${v.id === teachVoice ? 'selected' : ''}>${v.name}</option>`).join('')}</select></div>
+      <button class="btn primary teach-cta" id="teach-start" ${teachMode ? '' : 'disabled'}>${teachMode ? '开始讲题' : '先选一种出题方式'}</button>
+      <p class="teach-note">接通后 AI 会先问一道题，并故意给出错误答案。你直接开口讲，也可以打字；说话时可以直接打断 AI。AI 的思考过程不会显示。</p>`;
+    } else {
+      html += `<p class="teach-note">先点一个年级。体验模式不需要错题记录，随机出一道题。</p>`;
+    }
+    if (!ready) html += `<div class="teach-warn">讲题模式需要 DeepSeek。先到「我的 → AI模型」开启后再回来。<br><button id="teach-go-ai">去开启 DeepSeek →</button></div>`;
+    main.innerHTML = html;
+    main.querySelectorAll('[data-tg]').forEach(b => b.addEventListener('click', () => { teachGrade = b.dataset.tg; if (teachMode === 'wrong' && !teachWrongs(teachGrade).length) teachMode = ''; teachRenderSelection(); }));
+    main.querySelectorAll('[data-tm]').forEach(b => b.addEventListener('click', () => { if (b.disabled) return; teachMode = b.dataset.tm; teachRenderSelection(); }));
+    const vs = $('#teach-voice-sel');
+    if (vs) vs.addEventListener('change', () => { teachVoice = vs.value; try { localStorage.setItem('cuoti.teachVoice', teachVoice); } catch (e) {} });
+    const go = $('#teach-start');
+    if (go) go.addEventListener('click', () => teachStart());
+    const ai = $('#teach-go-ai');
+    if (ai) ai.addEventListener('click', () => { aiPanelOpen = true; try { localStorage.setItem('cuoti.showAi', '1'); } catch (e) {} nav('me'); setTimeout(() => { const k = $('#ds-key'); if (k) k.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 250); });
+  }
+  function renderTeach() {
+    if (teachCall) return;
+    teachRenderSelection();
+  }
+
+  /* ---------- 通话页 ---------- */
+  function teachSpeech(text) {
+    return ttsCleanText(String(text || '')).slice(0, 280);
+  }
+  function teachStopTTS() {
+    teachTTSToken++;
+    try { if (teachTTSAbort) teachTTSAbort.abort(); } catch (e) {}
+    teachTTSAbort = null;
+    if (teachTTSAudio) { try { teachTTSAudio.onended = null; teachTTSAudio.onerror = null; teachTTSAudio.pause(); } catch (e) {} teachTTSAudio = null; }
+    if (teachTTSCancel) { const c = teachTTSCancel; teachTTSCancel = null; c(false); }
+  }
+  function teachSpeak(call, text) {
+    teachStopTTS();
+    const token = ++teachTTSToken;
+    const clean = teachSpeech(text);
+    if (!clean) return Promise.resolve(true);
+    return new Promise(resolve => {
+      const ac = new AbortController();
+      teachTTSAbort = ac;
+      const tm = setTimeout(() => { try { ac.abort(); } catch (e) {} }, 20000);
+      fetch(TEACH_TTS_URL + '?lang=zh&provider=edge&voice=' + encodeURIComponent(call.voice || teachVoice) + '&text=' + encodeURIComponent(clean), { signal: ac.signal })
+        .then(r => { if (!r.ok) throw new Error('TTS HTTP ' + r.status); return r.blob(); })
+        .then(blob => {
+          clearTimeout(tm);
+          if (token !== teachTTSToken || teachCall !== call) { try { teachTTSCancel = null; } catch (e) {} return resolve(false); }
+          const url = URL.createObjectURL(blob);
+          const a = new Audio(url); teachTTSAudio = a;
+          let done = false;
+          const finish = v => {
+            if (done) return; done = true; clearTimeout(tm);
+            if (teachTTSAudio === a) teachTTSAudio = null;
+            if (teachTTSCancel === finish) teachTTSCancel = null;
+            try { URL.revokeObjectURL(url); } catch (e) {}
+            resolve(!!v);
+          };
+          teachTTSCancel = finish;
+          a.onended = () => finish(true);
+          a.onerror = () => finish(false);
+          try { a.play().catch(() => finish(false)); } catch (e) { finish(false); }
+        })
+        .catch(e => {
+          clearTimeout(tm);
+          if (token !== teachTTSToken) { resolve(false); return; }
+          console.warn('teach TTS', e);
+          try { toast('语音暂时没接通，可以先用打字'); } catch (err) {}
+          resolve(false);
+        });
+    });
+  }
+  function teachStopMic(call) {
+    if (!call) return;
+    if (call.asr) teachStopASR(call);
+    try { if (call.mic && call.mic.proc) call.mic.proc.onaudioprocess = null; } catch (e) {}
+    try { if (call.mic && call.mic.proc) call.mic.proc.disconnect(); } catch (e) {}
+    try { if (call.mic && call.mic.src) call.mic.src.disconnect(); } catch (e) {}
+    try { if (call.mic && call.mic.zero) call.mic.zero.disconnect(); } catch (e) {}
+    try { if (call.mic && call.mic.stream) call.mic.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    try { if (call.mic && call.mic.ac) call.mic.ac.close(); } catch (e) {}
+    call.mic = null;
+  }
+  function teachStopASR(call) {
+    if (!call || !call.asr) return;
+    const asr = call.asr;
+    asr.finished = true;
+    try { if (asr.timer) clearTimeout(asr.timer); } catch (e) {}
+    try { if (asr.timer2) clearTimeout(asr.timer2); } catch (e) {}
+    try { if (asr.ws) { asr.ws.onmessage = null; asr.ws.onerror = null; asr.ws.onclose = null; asr.ws.close(); } } catch (e) {}
+    call.asr = null;
+  }
+  function teachStopCall() {
+    teachSeq++;
+    const call = teachCall;
+    if (call) {
+      call.phase = 'stopped';
+      teachStopTTS();
+      try { if (call.timer) clearInterval(call.timer); } catch (e) {}
+      teachStopMic(call);
+    } else {
+      teachStopTTS();
+    }
+    const el = document.getElementById('teach-call');
+    if (el) el.remove();
+    document.body.classList.remove('teach-call-on');
+    teachCall = null;
+  }
+  function teachEndCall() {
+    teachStopCall();
+    if (view === 'teach') teachRenderSelection();
+  }
+  function teachShowType(call, focus) {
+    if (!call) return;
+    const row = document.getElementById('tc-type-row');
+    if (row) { row.classList.add('on'); if (focus) { const i = document.getElementById('tc-type'); if (i) i.focus(); } }
+    call.typeOpen = true;
+  }
+  function teachUpdateCallUI(call) {
+    if (!call || teachCall !== call) return;
+    const qbox = document.getElementById('tc-question');
+    if (qbox && qbox.dataset.ready !== '1') {
+      if (call.q) {
+        qbox.dataset.ready = '1';
+        qbox.innerHTML = `<span class="tc-qtag">这道题</span><div class="qtext">${mathHtml(call.q.stem || '')}</div><div class="qopts">${(call.q.options || []).map((o, i) => `<span>${'ABCD'[i]}. ${mathHtml(o)}</span>`).join('')}</div>`;
+      }
+    }
+    const status = document.getElementById('tc-status');
+    const orb = document.getElementById('tc-orb');
+    const wave = document.getElementById('tc-wave');
+    const hint = document.getElementById('tc-hint');
+    const inter = document.getElementById('tc-interrupt');
+    const aiSub = document.getElementById('tc-ai-sub');
+    const meSub = document.getElementById('tc-me-sub');
+    if (status) {
+      if (call.phase === 'preparing') status.textContent = 'AI 同学正在准备题目…';
+      else if (call.phase === 'ai_speaking') status.textContent = 'AI 同学正在说';
+      else if (call.phase === 'listening') status.textContent = '轮到你讲了';
+      else if (call.phase === 'thinking') status.textContent = '小脉同学正在回你…';
+      else status.textContent = '讲题结束';
+    }
+    if (orb) { orb.classList.toggle('speaking', call.phase === 'ai_speaking' || call.phase === 'thinking'); }
+    if (wave) wave.classList.toggle('on', call.phase === 'listening' || call.phase === 'ai_speaking');
+    if (hint) {
+      if (call.phase === 'ai_speaking') hint.textContent = '你可以直接开口打断我；也可以点「打断」';
+      else if (call.phase === 'listening') hint.textContent = call.noMic ? '没有麦克风，先在下面打字' : '说完会自动停；也可以点「说完了」';
+      else if (call.phase === 'thinking') hint.textContent = 'AI 只回你一句话，不显示思考过程';
+      else if (call.phase === 'preparing') hint.textContent = '马上开始';
+      else hint.textContent = '';
+    }
+    if (aiSub) { aiSub.textContent = call.aiText || (call.phase === 'preparing' ? '……' : '……'); aiSub.classList.toggle('empty', !call.aiText); }
+    if (meSub) { const t = call.userPartial || call.userText || ''; meSub.textContent = t || '等你说…'; meSub.classList.toggle('empty', !t); }
+    if (inter) { inter.classList.toggle('hidden', !(call.phase === 'ai_speaking' || call.phase === 'listening')); const sp = inter.querySelector('span'); const ic = inter.querySelector('i'); if (sp) sp.textContent = call.phase === 'listening' ? '说完了' : '打断'; if (ic) ic.textContent = call.phase === 'listening' ? '✓' : '✋'; }
+    if (call.timer) { const sec = Math.max(0, Math.floor((Date.now() - call.startedAt) / 1000)); const el = document.getElementById('tc-timer'); if (el) el.textContent = String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0'); }
+  }
+  function teachRenderCall(call) {
+    const old = document.getElementById('teach-call'); if (old) old.remove();
+    const voiceName = (TEACH_VOICES.find(v => v.id === (call.voice || teachVoice)) || {}).name || '晓晓';
+    const root = document.createElement('div');
+    root.id = 'teach-call';
+    root.innerHTML = `<div class="tc-top"><button class="tc-hang" id="tc-hang" aria-label="挂断">‹</button><div><div class="tc-call-title">讲题</div><div class="tc-call-sub">AI同学 · ${esc(voiceName)}</div></div><span class="tc-timer" id="tc-timer">00:00</span></div>
+      <div class="tc-question" id="tc-question"><span class="tc-qtag">这道题</span><div class="qtext" style="color:#9fb5dd">正在准备题目…</div></div>
+      <div class="tc-stage"><div class="tc-orb" id="tc-orb"><span>脉</span></div><div class="tc-status" id="tc-status">AI 同学正在准备题目…</div><div class="tc-wave" id="tc-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+      <div class="tc-subs">
+        <div class="tc-sub ai"><span class="who">AI同学</span><span class="txt empty" id="tc-ai-sub">……</span></div>
+        <div class="tc-sub me"><span class="who">你</span><span class="txt empty" id="tc-me-sub">等你说…</span></div>
+      </div>
+      <div class="tc-hint" id="tc-hint"></div>
+      <div class="tc-controls">
+        <button class="tc-control hot hidden" id="tc-interrupt"><i>✋</i><span>打断</span></button>
+        <button class="tc-control danger" id="tc-hang2"><i>✕</i><span>挂断</span></button>
+        <button class="tc-control" id="tc-type-toggle"><i>⌨</i><span>打字</span></button>
+      </div>
+      <div class="tc-type-row" id="tc-type-row"><input id="tc-type" placeholder="也可以在这里打字，像同学一样讲给他听…" autocomplete="off"><button id="tc-send">发送</button></div>`;
+    document.body.appendChild(root);
+    document.body.classList.add('teach-call-on');
+    call.startedAt = Date.now();
+    call.timer = setInterval(() => teachUpdateCallUI(call), 1000);
+    $('#tc-hang').onclick = () => teachEndCall();
+    $('#tc-hang2').onclick = () => teachEndCall();
+    $('#tc-type-toggle').onclick = () => { const row = $('#tc-type-row'); row.classList.toggle('on'); if (row.classList.contains('on')) $('#tc-type').focus(); };
+    $('#tc-send').onclick = () => { const i = $('#tc-type'); const v = (i.value || '').trim(); if (!v) return; i.value = ''; teachTextSaid(call, v); };
+    $('#tc-type').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#tc-send').click(); } };
+    $('#tc-interrupt').onclick = () => { if (call.phase === 'ai_speaking') teachBargeIn(call); else if (call.phase === 'listening') teachFinishASR(call); };
+    teachUpdateCallUI(call);
+  }
+  function teachMicStart(call) {
+    return new Promise((resolve, reject) => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return reject(new Error('NO_MIC'));
+      navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(stream => {
+        if (teachCall !== call) { stream.getTracks().forEach(t => t.stop()); return resolve(false); }
+        const AC = window.AudioContext || window.webkitAudioContext;
+        const ac = new AC();
+        const src = ac.createMediaStreamSource(stream);
+        const proc = ac.createScriptProcessor(2048, 1, 1);
+        const zero = ac.createGain(); zero.gain.value = 0;
+        src.connect(proc); proc.connect(zero); zero.connect(ac.destination);
+        const mic = { stream, ac, src, proc, zero, ring: [] };
+        call.mic = mic;
+        call.noMic = false;
+        proc.onaudioprocess = e => {
+          if (teachCall !== call || !call.mic) return;
+          const data = e.inputBuffer.getChannelData(0);
+          let sum = 0; for (let i = 0; i < data.length; i += 8) sum += data[i] * data[i];
+          const rms = Math.sqrt(sum / Math.ceil(data.length / 8));
+          const now = Date.now();
+          const pcm = floatTo16BitPCM(downsampleTo16k(data, ac.sampleRate));
+          if (call.asr) {
+            const asr = call.asr;
+            if (rms > 0.014) { asr.voiced = true; asr.lastVoice = now; }
+            for (let i = 0; i < pcm.length; i++) asr.pcmBuf.push(pcm[i]);
+            if (asr.wsReady) { while (asr.pcmBuf.length >= 1280) teachSendPcm(asr, new Int16Array(asr.pcmBuf.splice(0, 1280))); }
+            if (asr.voiced && now - asr.lastVoice > 1100) teachFinishASR(call);
+          } else {
+            mic.ring.push(pcm); if (mic.ring.length > 8) mic.ring.shift();
+          }
+          if (call.phase === 'ai_speaking' && now > (call.bargeArmAt || 0) && rms > 0.04) {
+            call.bargeHits = (call.bargeHits || 0) + 1;
+            if (call.bargeHits >= 3) { call.bargeHits = 0; teachBargeIn(call); }
+          } else if (call.bargeHits) call.bargeHits = 0;
+        };
+        ac.resume && ac.resume().catch(() => {});
+        resolve(true);
+      }).catch(e => reject(e));
+    });
+  }
+  function teachSendPcm(asr, pcm16) {
+    if (!asr || !asr.ws || asr.ws.readyState !== 1) return;
+    const frame = {};
+    if (asr.seq === 0) { frame.common = { app_id: asr.appid }; frame.business = { language: 'zh_cn', domain: 'iat', accent: 'mandarin', vad_eos: 1000, ptt: 1 }; }
+    frame.data = { status: asr.seq === 0 ? 0 : 1, format: 'audio/L16;rate=16000', encoding: 'raw', audio: base64Pcm(pcm16) };
+    try { asr.ws.send(JSON.stringify(frame)); asr.seq++; } catch (e) {}
+  }
+  function teachStartASR(call) {
+    if (teachCall !== call || call.asr || !call.mic) return;
+    call.asr = { ws: null, appid: '', seq: 0, wsReady: false, pcmBuf: [], text: '', voiced: false, lastVoice: Date.now(), finished: false, finalized: false, timer: null, timer2: null };
+    const asr = call.asr;
+    if (call.mic.ring.length) { asr.pcmBuf = call.mic.ring.reduce((a, b) => a.concat(Array.from(b)), []); call.mic.ring = []; }
+    asr.timer2 = setTimeout(() => { if (call.asr === asr && !asr.voiced) { toast('没听到你说话，可以直接点「打字」'); teachShowType(call); } }, 18000);
+    xfAuth().then(auth => {
+      if (teachCall !== call || call.asr !== asr) return;
+      asr.appid = auth.appid;
+      const ws = new WebSocket(auth.url); asr.ws = ws; ws.binaryType = 'arraybuffer';
+      ws.onopen = () => {
+        if (call.asr !== asr) return;
+        asr.wsReady = true;
+        while (asr.pcmBuf.length >= 1280) teachSendPcm(asr, new Int16Array(asr.pcmBuf.splice(0, 1280)));
+      };
+      ws.onmessage = ev => {
+        if (call.asr !== asr) return;
+        try {
+          const d = JSON.parse(ev.data);
+          if (d.code !== 0) { teachASRFail(call, asr, '识别出错'); return; }
+          const r = d.data && d.data.result; if (!r) return;
+          let txt = ''; (r.ws || []).forEach(w => (w.cw || []).forEach(c => txt += c.w));
+          if (txt) {
+            asr.text += txt; asr.voiced = true; asr.lastVoice = Date.now();
+            call.userPartial = asr.text; teachUpdateCallUI(call);
+          }
+          if (d.data && d.data.status === 2) teachFinalizeASR(call, asr);
+        } catch (e) {}
+      };
+      ws.onerror = () => teachASRFail(call, asr, '语音识别连接失败');
+      ws.onclose = () => { if (call.asr === asr && !asr.finalized) teachFinalizeASR(call, asr); };
+    }).catch(e => teachASRFail(call, asr, teachErr(e)));
+  }
+  function teachASRFail(call, asr, msg) {
+    if (call.asr !== asr) return;
+    try { if (asr.timer2) clearTimeout(asr.timer2); } catch (e) {}
+    asr.finished = true; asr.finalized = true;
+    try { if (asr.ws) asr.ws.close(); } catch (e) {}
+    call.asr = null;
+    if (teachCall !== call) return;
+    if (msg) toast(msg);
+    call.phase = 'listening'; teachShowType(call); teachUpdateCallUI(call);
+  }
+  function teachFinishASR(call) {
+    if (teachCall !== call || !call.asr) return;
+    const asr = call.asr;
+    if (asr.finished) return;
+    asr.finished = true;
+    try { if (asr.ws && asr.ws.readyState === 1) asr.ws.send(JSON.stringify({ data: { status: 2, format: 'audio/L16;rate=16000', encoding: 'raw', audio: '' } })); } catch (e) {}
+    asr.timer = setTimeout(() => teachFinalizeASR(call, asr), 900);
+  }
+  function teachFinalizeASR(call, asr) {
+    if (!asr || asr.finalized) return;
+    asr.finalized = true;
+    try { if (asr.timer) clearTimeout(asr.timer); } catch (e) {}
+    try { if (asr.timer2) clearTimeout(asr.timer2); } catch (e) {}
+    try { if (asr.ws) { asr.ws.onmessage = null; asr.ws.onerror = null; asr.ws.onclose = null; asr.ws.close(); } } catch (e) {}
+    if (call.asr === asr) call.asr = null;
+    if (teachCall !== call) return;
+    const text = String(asr.text || '').trim();
+    call.userPartial = '';
+    if (!text) {
+      call.phase = 'listening'; teachShowType(call, true); teachUpdateCallUI(call);
+      toast('没听清，再说一遍，或者直接打字');
+      if (call.mic) teachStartASR(call);
+      return;
+    }
+    teachStudentSaid(call, text);
+  }
+  function teachBargeIn(call) {
+    if (teachCall !== call || call.phase !== 'ai_speaking') return;
+    call.phase = 'listening';
+    teachStopTTS();
+    teachUpdateCallUI(call);
+    if (!call.noMic) teachStartASR(call);
+  }
+  function teachTextSaid(call, text) {
+    if (teachCall !== call) return;
+    text = String(text || '').trim(); if (!text) return;
+    if (call.phase === 'ai_speaking') teachStopTTS();
+    if (call.asr) teachStopASR(call);
+    teachStudentSaid(call, text);
+  }
+  function teachChatPrompt(call, text) {
+    const q = call.q;
+    const h = call.history.slice(); if (h.length && h[h.length - 1].role === 'user') h.pop();
+    return `${teachTemplate(q)}\n\n你刚才的错误答案：${call.wrongAnswer}\n\n已有对话：\n${h.map(m => (m.role === 'ai' ? 'AI同学：' : '同学：') + m.text).join('\n')}\n\n同学刚刚说：${text}\n\n请判断同学有没有讲明白，并只以同学口吻回一句。`;
+  }
+  function teachSafeSay(say, understood) {
+    let s = String(say || '').replace(/\s+/g, ' ').trim();
+    if (!s) s = understood ? '哦，我明白了，谢谢你！' : '我还是有点没跟上，你能再讲一步吗？';
+    if (!understood && /(正确答案|标准答案|应该选|答案[是为]|所以选[A-D])/.test(s)) s = '我好像还没完全懂，你刚才说最关键的是哪一步？';
+    return s.slice(0, 240);
+  }
+  async function teachStudentSaid(call, text) {
+    if (teachCall !== call) return;
+    text = String(text || '').trim(); if (!text) return;
+    call.userText = text; call.userPartial = ''; call.round = (call.round || 0) + 1;
+    call.history.push({ role: 'user', text });
+    call.phase = 'thinking'; teachUpdateCallUI(call);
+    let d = null;
+    try {
+      d = await teachDS(TEACH_CHAT_SYS, teachChatPrompt(call, text), 700);
+    } catch (e) {
+      if (teachCall !== call) return;
+      console.warn('teach chat', e);
+      toast(teachErr(e));
+      call.phase = 'listening'; call.aiText = ''; teachUpdateCallUI(call);
+      teachShowType(call, true);
+      return;
+    }
+    if (teachCall !== call) return;
+    const understood = !!(d && (d.understood === true || String(d.understood).toLowerCase() === 'true'));
+    const say = teachSafeSay(d && d.say, understood);
+    call.understood = understood; call.aiText = say;
+    call.history.push({ role: 'ai', text: say });
+    call.phase = 'ai_speaking'; teachUpdateCallUI(call);
+    const ended = await teachSpeak(call, say);
+    if (teachCall !== call) return;
+    if (call.understood) { teachFinishCall(call, true); return; }
+    if (call.round >= 4) { teachFinishCall(call, false); return; }
+    if (call.phase === 'ai_speaking') {
+      call.phase = 'listening'; teachUpdateCallUI(call);
+      if (call.noMic) teachShowType(call, true); else teachStartASR(call);
+    }
+  }
+  function teachFinishCall(call, success) {
+    if (teachCall !== call) return;
+    call.phase = 'done'; teachUpdateCallUI(call);
+    teachStopMic(call);
+    try { if (call.timer) clearInterval(call.timer); } catch (e) {}
+    const root = document.getElementById('teach-call'); if (!root) return;
+    const done = document.createElement('div');
+    done.className = 'tc-done';
+    done.innerHTML = `<div class="tc-done-card"><div class="tc-done-ico">${success ? '✓' : '…'}</div><h3>${success ? '你教会了AI同学' : '这次先讲到这里'}</h3><p>${success ? '他刚才是在故意答错，让你来讲给他听。你讲明白了。' : 'AI 同学还没完全装懂，先让他消化一下；下次再讲。'}</p><div class="row"><button class="btn primary" id="tc-again">再来一题</button><button class="btn ghost" id="tc-close">结束</button></div></div>`;
+    root.appendChild(done);
+    const again = done.querySelector('#tc-again'); if (again) again.onclick = () => { teachEndCall(); setTimeout(() => teachStart(), 60); };
+    const close = done.querySelector('#tc-close'); if (close) close.onclick = () => teachEndCall();
+  }
+  async function teachStart() {
+    if (!teachGrade || !teachMode) return;
+    if (!dsEnabled()) { toast('请先在「我的 → AI模型」开启 DeepSeek'); return; }
+    if (!(await ensureAiConsent())) return;
+    const call = { token: ++teachSeq, grade: teachGrade, mode: teachMode, voice: teachVoice, phase: 'preparing', q: null, wrongAnswer: '', aiText: '', userText: '', userPartial: '', history: [], round: 0, understood: false, noMic: false, typeOpen: false, startedAt: Date.now() };
+    teachCall = call;
+    teachRenderCall(call);
+    try {
+      const q = await teachPrepare(teachGrade, teachMode);
+      if (teachCall !== call) return;
+      call.q = q; call.wrongAnswer = teachWrongChoice(q); call.aiText = teachOpening(q, call.wrongAnswer);
+      call.phase = 'ai_speaking';
+      teachUpdateCallUI(call);
+      call.startedAt = Date.now();
+      try { await teachMicStart(call); } catch (e) { call.noMic = true; call.micError = teachErr(e); teachShowType(call); }
+      if (teachCall !== call) return;
+      call.bargeArmAt = Date.now() + 700;
+      teachUpdateCallUI(call);
+      await teachSpeakAndListen(call, call.aiText);
+    } catch (e) {
+      if (teachCall === call) { teachEndCall(); toast(teachErr(e)); }
+    }
+  }
+  async function teachSpeakAndListen(call, text) {
+    if (teachCall !== call) return;
+    call.aiText = text; teachUpdateCallUI(call);
+    const ended = await teachSpeak(call, text);
+    if (teachCall !== call) return;
+    if (call.phase === 'ai_speaking') {
+      call.phase = 'listening'; teachUpdateCallUI(call);
+      if (call.noMic) teachShowType(call, true); else teachStartASR(call);
+    }
   }
 
   /* ---------- 我的 ---------- */
@@ -2630,19 +3498,23 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       html += `</div>`;
     }
     if (aiPanelVisible()) {
-    html += `<div class="section-title"><h2>AI 模型</h2><span>${IS_MINE_APP ? '大众版 · 可选 DeepSeek' : '大众版 · 不填固定用智谱 glm-4-flash'}</span></div>
+    const mineAI = IS_MINE_APP;
+    const keyInput = mineAI
+      ? '<div class="small muted" style="margin-top:9px;padding:11px 12px;border:1px solid var(--line);border-radius:10px">DeepSeek 已可用</div>'
+      : `<input id="ds-key" class="fill-input" type="password" autocomplete="off" placeholder="粘贴你自己的 DeepSeek API Key（sk-…，可选）" value="${esc(aiCfg.dsKey || '')}" style="margin-top:9px;font-size:14px;padding:11px 12px">`;
+    html += `<div class="section-title"><h2>AI 模型</h2><span>${mineAI ? '已内置 DeepSeek' : '免费模型 · 智谱 glm-4-flash'}</span></div>
       <div class="card" style="padding:13px 15px 14px">
         <label class="row" style="gap:9px;align-items:flex-start">
           <input type="checkbox" id="ds-use" ${aiCfg.use && aiCfg.dsKey ? 'checked' : ''} style="margin-top:4px;width:17px;height:17px;accent-color:var(--accent)">
-          <span><b>可选：用自己的 DeepSeek API Key（不内置任何 Key）</b><br><span class="small muted">Key 只保存在这台设备的浏览器里。不填或关闭时，固定使用智谱 glm-4-flash 免费模型；填入你自己的 Key 后，讲课、批改、诊断会改用 DeepSeek V4.1 Flash。</span></span>
+          <span><b>${mineAI ? '使用 DeepSeek 讲解与批改' : '可选：接入 DeepSeek'}</b><br><span class="small muted">${mineAI ? '已内置 DeepSeek 访问能力；关闭后固定使用智谱 glm-4-flash 免费模型。' : '关闭时固定使用智谱 glm-4-flash 免费模型；开启后，讲课、批改、诊断会改用 DeepSeek V4.1 Flash。'}</span></span>
         </label>
-        <input id="ds-key" class="fill-input" type="password" autocomplete="off" placeholder="粘贴你自己的 DeepSeek API Key（sk-…，可选）" value="${esc(aiCfg.dsKey || '')}" style="margin-top:9px;font-size:14px;padding:11px 12px">
+        ${keyInput}
         <select id="ds-model" class="fill-input" style="margin-top:8px;font-size:14px;padding:10px 12px">
           <option value="flash" ${aiCfg.dsModel !== 'pro' ? 'selected' : ''}>DeepSeek V4.1 Flash · deepseek-flash（推荐）</option>
           <option value="pro" ${aiCfg.dsModel === 'pro' ? 'selected' : ''}>DeepSeek V4 Pro · deepseek-v4-pro（更强，价高）</option>
         </select>
         <div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap">
-          <button class="btn primary small" id="ds-save">保存</button>
+          ${mineAI ? '' : '<button class="btn primary small" id="ds-save">保存</button>'}
           <a class="small muted" href="https://platform.deepseek.com" target="_blank" rel="noopener">DeepSeek 开放平台（看用量/充值）→</a>
         </div>
       </div>`;
@@ -2663,8 +3535,10 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">${IS_LOCAL_APP ? '重新加载页面' : '检查更新 / 强制刷新'}</button>
         <div class="small muted" style="margin-top:8px">${IS_LOCAL_APP
-          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v51<br>连续点 8 次上方按钮可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'
-          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v51<br>连续点 8 次「检查更新」可打开自己的 DeepSeek Key 设置（可选，不填固定用智谱 glm-4-flash）。'}</div>
+          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v57'
+          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v58'}</div>
+        ${IS_LOCAL_APP ? '' : '<button class="btn ghost block" id="btn-install" style="margin-top:8px">安装到手机（像 App 一样全屏）</button>'}
+        <button class="btn ghost block" id="btn-ai-settings" style="margin-top:8px">AI 模型设置</button>
       </div>
       <div class="section-title"><h2>隐私与协议</h2><span>同意记录只在本机</span></div>
       <div class="card" style="padding:12px 14px">
@@ -2672,7 +3546,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         <button class="btn ghost block" data-legal="terms" style="margin-top:8px">查看《用户协议》</button>
         <button class="btn ghost block" id="btn-feedback" style="margin-top:8px">问题反馈（GitHub Issues）</button>
         <button class="btn ghost block" id="btn-withdraw" style="margin-top:12px">撤回同意</button>
-        <div class="small muted" style="margin-top:7px">撤回后会回到首次同意页，并清除你保存的 DeepSeek Key；本地做题记录保留。可点下方「清除全部本地数据」一并删除。</div>
+        <div class="small muted" style="margin-top:7px">撤回后会回到首次同意页，并清除你保存的 AI 配置；本地做题记录保留。可点下方「清除全部本地数据」一并删除。</div>
       </div>
       <div style="margin:16px 0 8px"><button class="btn ghost block" id="btn-clear">清空我的记录</button></div>
       <div style="margin:8px 0 8px"><button class="btn ghost block" id="btn-clear-all">清除全部本地数据</button></div>`;
@@ -2681,7 +3555,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const dsUse = $('#ds-use'), dsKey = $('#ds-key'), dsSave = $('#ds-save'), dsModel = $('#ds-model');
     if (dsUse) dsUse.addEventListener('change', () => {
       aiCfg.use = dsUse.checked;
-      if (aiCfg.use && !(aiCfg.dsKey || '').trim()) { toast('先在下面粘贴你自己的 DeepSeek API Key'); dsUse.checked = false; aiCfg.use = false; return; }
+      if (aiCfg.use && !(aiCfg.dsKey || '').trim()) { toast('先在下面填写 DeepSeek API Key'); dsUse.checked = false; aiCfg.use = false; return; }
       saveAiCfg(); toast(aiCfg.use ? '已开启你的 DeepSeek Key' : '已切回固定智谱 glm-4-flash');
     });
     if (dsModel) dsModel.addEventListener('change', () => {
@@ -2734,12 +3608,31 @@ const $ = (sel, root) => (root || document).querySelector(sel);
           renderMe();
           const area = document.querySelector('#ds-key');
           if (area) { area.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => { try { area.focus(); } catch (e) {} }, 350); }
-          toast('已打开 DeepSeek Key 设置（可选，不填用智谱）');
+          toast('已打开 AI 模型设置');
           return;
         }
         clickTimer = setTimeout(() => { const n = clickCount; clickCount = 0; if (n < 8) forceUpdate(); }, 420);
       });
     }
+    const aiBtn = $('#btn-ai-settings');
+    if (aiBtn) aiBtn.addEventListener('click', () => {
+      aiPanelOpen = true;
+      try { localStorage.setItem('cuoti.showAi', '1'); } catch (e) {}
+      renderMe();
+      const area = document.querySelector('#ds-key');
+      if (area) { area.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => { try { area.focus(); } catch (e) {} }, 350); }
+      toast('已打开 AI 模型设置');
+    });
+    const installBtn = $('#btn-install');
+    if (installBtn) installBtn.addEventListener('click', async () => {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        try { await deferredInstallPrompt.userChoice; } catch (e) {}
+        deferredInstallPrompt = null;
+      } else {
+        toast('浏览器菜单 → 添加到主屏幕 / 安装应用');
+      }
+    });
   }
 
   function handleAppBack() {
@@ -2751,11 +3644,12 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     }
     if (document.getElementById('consent-mask')) return false;
     if (sheetOpen) { hideSheet(); return true; }
+    if (view === 'teach' && teachCall) { teachEndCall(); return true; }
     if (view === 'lecture') { lectureBack(); return true; }
     if (view === 'quiz') { session = null; nav('home'); return true; }
     if (view === 'photo') { resetPhoto(); nav('home'); return true; }
     if (view === 'concept') { nav('map'); return true; }
-    if (view === 'map' || view === 'me') { nav('home'); return true; }
+    if (view === 'map' || view === 'me' || view === 'teach') { nav('home'); return true; }
     return false;
   }
   window.handleAppBack = handleAppBack;

@@ -11,8 +11,8 @@ android {
     defaultConfig {
         minSdk 23
         targetSdk 35
-        versionCode 11
-        versionName "1.9.1"
+        versionCode 18
+        versionName "1.9.8"
     }
 
     flavorDimensions "dist"
@@ -20,13 +20,13 @@ android {
         free {
             dimension "dist"
             applicationId "com.cuoti.suyuan"
-            resValue "string", "app_name", "知源"
+            resValue "string", "app_name", "题脉"
             buildConfigField "String", "DS_KEY", "\"\""
         }
         mine {
             dimension "dist"
             applicationId "com.cuoti.suyuan.mine"
-            resValue "string", "app_name", "知源 Pro"
+            resValue "string", "app_name", "题脉"
             buildConfigField "String", "DS_KEY", "\"${dsKey}\""
         }
     }
