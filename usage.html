@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>题脉 · 云端使用监控</title>
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--ink:#17223b;--muted:#6c7a92;--line:#e3e8f2;--accent:#3f5bd9;--good:#0b8a5f;--warn:#b45309}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(160deg,#eef4ff,#f8f5ee 70%);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink)}
+.wrap{max-width:1240px;margin:0 auto;padding:22px 14px 48px}
+h1{font-size:24px;margin:0 0 4px}h1 span{font-weight:400;color:var(--muted);font-size:13px;margin-left:8px}
+.sub{color:var(--muted);font-size:12.5px;margin-bottom:16px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 10px 28px rgba(40,60,100,.06);padding:16px}
+.login{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input{flex:1;min-width:200px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff;color:var(--ink)}
+button{border:0;border-radius:10px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer;background:var(--accent);color:#fff}
+button.ghost{background:#eef2ff;color:#2d429e}button:disabled{opacity:.5;cursor:default}
+.cards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:14px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+.card b{display:block;font-size:21px;line-height:1.1;margin-bottom:3px}.card span{font-size:11.5px;color:var(--muted)}
+.card.balance b{color:var(--good)}.card.balance.off b{color:var(--warn)}
+.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 12px}
+.tools input{flex:1;min-width:160px}.muted{color:var(--muted)}.small{font-size:12px}
+.tablewrap{overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:16px}
+table{border-collapse:collapse;width:100%;min-width:1080px}th,td{padding:10px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-size:12.5px}
+th{position:sticky;top:0;background:#f8faff;color:#4f5f7a;font-weight:700;z-index:1}
+tr:last-child td{border-bottom:0}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.name{font-weight:700}.uid{color:#7c8ca5;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px}
+.ip{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:#5d6d8a;word-break:break-all;max-width:160px}
+.pill{display:inline-block;padding:1px 7px;border-radius:99px;background:#eef3ff;color:#3347a8;font-size:10.5px;font-weight:700}
+.empty{padding:28px;text-align:center;color:var(--muted)}
+.foot{margin-top:12px;color:var(--muted);font-size:12px}
+@media(max-width:900px){.cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:520px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}h1{font-size:21px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>题脉 · 云端使用监控 <span id="stamp"></span></h1>
+  <div class="sub">统计应用内 AI 调用、TTS 和课程打开次数；不保存题目、对话和昵称。余额来自 DeepSeek 账户。</div>
+  <div class="panel" id="loginPanel">
+    <div class="login">
+      <input id="token" type="password" autocomplete="off" placeholder="输入管理员口令（只需要输入一次）">
+      <button id="connect">连接</button>
+      <button class="ghost" id="refresh" disabled>刷新</button>
+    </div>
+    <div class="foot" id="loginMsg">管理员口令配置在 Netlify 的 ADMIN_TOKEN 环境变量里。</div>
+  </div>
+  <div class="cards" id="cards" style="display:none"></div>
+  <div class="tools" id="tools" style="display:none">
+    <input id="search" placeholder="搜索设备ID、IP…">
+    <span class="small muted" id="count"></span>
+  </div>
+  <div class="tablewrap" id="tablewrap" style="display:none">
+    <table>
+      <thead><tr>
+        <th>设备</th><th>端</th><th>版本</th><th>最后在线</th><th class="num">AI 调用</th><th class="num">输入 tokens</th><th class="num">输出 tokens</th><th class="num">TTS</th><th class="num">课程</th><th>IP</th><th>设备信息</th>
+      </tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+    <div class="empty" id="empty" style="display:none">还没有数据。等用户打开新版应用后刷新。</div>
+  </div>
+  <div class="foot" id="foot" style="display:none">数据写入 Netlify Blobs，列表刷新可能有几秒延迟；不收集昵称或真实姓名，只显示设备码、IP 和设备信息。</div>
+</div>
+<script>
+const API = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/usage';
+let token = localStorage.getItem('tp.usage.token') || '';
+let data = null;
+const $ = id => document.getElementById(id);
+function fmtTime(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts); const p = n => String(n).padStart(2, '0');
+  return `${d.getMonth()+1}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function fmtNum(n) { n = Number(n) || 0; return n >= 1000000 ? (n/1000000).toFixed(2)+'M' : n.toLocaleString('zh-CN'); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function shortDevice(ua) {
+  ua = String(ua || '');
+  const m = ua.match(/Android\s*[\d.]+[^;)]*/i) || ua.match(/\(([^)]+)\)/);
+  return m ? m[0].slice(0, 58) : ua.slice(0, 58);
+}
+function render() {
+  if (!data) return;
+  const t = data.totals || {}, bal = data.balance;
+  const cards = [
+    ['balance', bal ? '¥' + Number(bal.total_balance || 0).toFixed(2) : '未配置', 'DeepSeek 余额', bal && !bal.is_available ? 'off' : ''],
+    ['devices', fmtNum(t.devices), '使用设备'],
+    ['ai', fmtNum(t.aiCalls), 'AI 调用'],
+    ['tokens', fmtNum(t.totalTokens), '总 tokens'],
+    ['tts', fmtNum(t.ttsCalls), 'TTS 次数'],
+    ['lecture', fmtNum(t.lectureOpens), '课程打开'],
+  ];
+  $('cards').style.display = 'grid';
+  $('cards').innerHTML = cards.map(([cls, val, label, extra]) => `<div class="card ${cls === 'balance' ? 'balance ' + (extra || '') : ''}"><b>${esc(val)}</b><span>${esc(label)}</span></div>`).join('');
+  $('stamp').textContent = '更新于 ' + fmtTime(data.now);
+  const q = ($('search').value || '').toLowerCase().trim();
+  const users = (data.users || []).filter(u => !q || [u.uid, u.ip, u.ua, u.app, u.version].some(x => String(x || '').toLowerCase().includes(q)));
+  $('count').textContent = `${users.length} / ${(data.users || []).length} 台设备`;
+  $('tbody').innerHTML = users.map(u => `<tr>
+    <td><div class="uid">${esc(u.uid)}</div></td>
+    <td><span class="pill">${u.app === 'free' ? '免费版' : 'Pro'}</span></td>
+    <td>${esc(u.version || '未记录')}</td>
+    <td>${esc(fmtTime(u.lastSeen))}</td>
+    <td class="num">${fmtNum(u.aiCalls)}</td>
+    <td class="num">${fmtNum(u.promptTokens)}</td>
+    <td class="num">${fmtNum(u.completionTokens)}</td>
+    <td class="num">${fmtNum(u.ttsCalls)}</td>
+    <td class="num">${fmtNum(u.lectureOpens)}</td>
+    <td class="ip">${esc(u.ip || '—')}</td>
+    <td class="small muted">${esc(shortDevice(u.ua))}</td>
+  </tr>`).join('');
+  $('tablewrap').style.display = 'block'; $('tools').style.display = 'flex'; $('foot').style.display = 'block';
+  $('empty').style.display = users.length ? 'none' : 'block';
+}
+async function load() {
+  if (!token) return;
+  $('loginMsg').textContent = '正在读取…';
+  try {
+    const r = await fetch(API, { headers: { 'x-admin-token': token }, cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    data = await r.json();
+    $('loginMsg').textContent = '已连接。';
+    $('refresh').disabled = false;
+    $('loginPanel').style.display = 'none';
+    render();
+  } catch (e) {
+    $('loginMsg').textContent = '读取失败：口令不对或网络错误（' + e.message + '）';
+    $('refresh').disabled = !token;
+  }
+}
+$('connect').addEventListener('click', () => {
+  token = ($('token').value || '').trim();
+  if (!token) { $('loginMsg').textContent = '先输入管理员口令。'; return; }
+  localStorage.setItem('tp.usage.token', token);
+  load();
+});
+$('refresh').addEventListener('click', load);
+$('search').addEventListener('input', render);
+if (token) { $('token').value = token; load(); }
+setInterval(() => { if (token) load(); }, 60000);
+</script>
+</body>
+</html>
