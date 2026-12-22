@@ -54,7 +54,7 @@ tr:last-child td{border-bottom:0}td.num,th.num{text-align:right;font-variant-num
   <div class="tablewrap" id="tablewrap" style="display:none">
     <table>
       <thead><tr>
-        <th>设备</th><th>端</th><th>最后在线</th><th class="num">AI 调用</th><th class="num">输入 tokens</th><th class="num">输出 tokens</th><th class="num">TTS</th><th class="num">课程</th><th>IP</th><th>设备信息</th>
+        <th>设备</th><th>端</th><th>版本</th><th>最后在线</th><th class="num">AI 调用</th><th class="num">输入 tokens</th><th class="num">输出 tokens</th><th class="num">TTS</th><th class="num">课程</th><th>IP</th><th>设备信息</th>
       </tr></thead>
       <tbody id="tbody"></tbody>
     </table>
@@ -94,11 +94,12 @@ function render() {
   $('cards').innerHTML = cards.map(([cls, val, label, extra]) => `<div class="card ${cls === 'balance' ? 'balance ' + (extra || '') : ''}"><b>${esc(val)}</b><span>${esc(label)}</span></div>`).join('');
   $('stamp').textContent = '更新于 ' + fmtTime(data.now);
   const q = ($('search').value || '').toLowerCase().trim();
-  const users = (data.users || []).filter(u => !q || [u.uid, u.ip, u.ua, u.app].some(x => String(x || '').toLowerCase().includes(q)));
+  const users = (data.users || []).filter(u => !q || [u.uid, u.ip, u.ua, u.app, u.version].some(x => String(x || '').toLowerCase().includes(q)));
   $('count').textContent = `${users.length} / ${(data.users || []).length} 台设备`;
   $('tbody').innerHTML = users.map(u => `<tr>
     <td><div class="uid">${esc(u.uid)}</div></td>
     <td><span class="pill">${u.app === 'free' ? '免费版' : 'Pro'}</span></td>
+    <td>${esc(u.version || '未记录')}</td>
     <td>${esc(fmtTime(u.lastSeen))}</td>
     <td class="num">${fmtNum(u.aiCalls)}</td>
     <td class="num">${fmtNum(u.promptTokens)}</td>

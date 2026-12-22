@@ -73,6 +73,8 @@ async function handlePost(req, headers) {
     };
   }
   d.uid = uid;
+  const version = clean(body.version, 16);
+  if (version) d.version = version;
   d.app = body.app === 'free' ? 'free' : 'pro';
   if (ua) d.ua = ua;
   if (ip && ip !== 'unknown') d.ip = ip;
