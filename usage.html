@@ -37,7 +37,7 @@ tr:last-child td{border-bottom:0}td.num,th.num{text-align:right;font-variant-num
 <body>
 <div class="wrap">
   <h1>题脉 · 云端使用监控 <span id="stamp"></span></h1>
-  <div class="sub">统计应用内 AI 调用、TTS 和课程打开次数；不保存题目或对话内容。余额来自 DeepSeek 账户。</div>
+  <div class="sub">统计应用内 AI 调用、TTS 和课程打开次数；不保存题目、对话和昵称。余额来自 DeepSeek 账户。</div>
   <div class="panel" id="loginPanel">
     <div class="login">
       <input id="token" type="password" autocomplete="off" placeholder="输入管理员口令（只需要输入一次）">
@@ -48,19 +48,19 @@ tr:last-child td{border-bottom:0}td.num,th.num{text-align:right;font-variant-num
   </div>
   <div class="cards" id="cards" style="display:none"></div>
   <div class="tools" id="tools" style="display:none">
-    <input id="search" placeholder="搜索昵称、设备ID、IP…">
+    <input id="search" placeholder="搜索设备ID、IP…">
     <span class="small muted" id="count"></span>
   </div>
   <div class="tablewrap" id="tablewrap" style="display:none">
     <table>
       <thead><tr>
-        <th>使用者</th><th>端</th><th>最后在线</th><th class="num">AI 调用</th><th class="num">输入 tokens</th><th class="num">输出 tokens</th><th class="num">TTS</th><th class="num">课程</th><th>IP</th><th>设备信息</th>
+        <th>设备</th><th>端</th><th>最后在线</th><th class="num">AI 调用</th><th class="num">输入 tokens</th><th class="num">输出 tokens</th><th class="num">TTS</th><th class="num">课程</th><th>IP</th><th>设备信息</th>
       </tr></thead>
       <tbody id="tbody"></tbody>
     </table>
     <div class="empty" id="empty" style="display:none">还没有数据。等用户打开新版应用后刷新。</div>
   </div>
-  <div class="foot" id="foot" style="display:none">数据写入 Netlify Blobs，列表刷新可能有几秒延迟；真实姓名需要用户在“我的→云端身份”里自己填昵称。</div>
+  <div class="foot" id="foot" style="display:none">数据写入 Netlify Blobs，列表刷新可能有几秒延迟；不收集昵称或真实姓名，只显示设备码、IP 和设备信息。</div>
 </div>
 <script>
 const API = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/usage';
@@ -94,10 +94,10 @@ function render() {
   $('cards').innerHTML = cards.map(([cls, val, label, extra]) => `<div class="card ${cls === 'balance' ? 'balance ' + (extra || '') : ''}"><b>${esc(val)}</b><span>${esc(label)}</span></div>`).join('');
   $('stamp').textContent = '更新于 ' + fmtTime(data.now);
   const q = ($('search').value || '').toLowerCase().trim();
-  const users = (data.users || []).filter(u => !q || [u.name, u.uid, u.ip, u.ua, u.app].some(x => String(x || '').toLowerCase().includes(q)));
+  const users = (data.users || []).filter(u => !q || [u.uid, u.ip, u.ua, u.app].some(x => String(x || '').toLowerCase().includes(q)));
   $('count').textContent = `${users.length} / ${(data.users || []).length} 台设备`;
   $('tbody').innerHTML = users.map(u => `<tr>
-    <td><div class="name">${esc(u.name || '未命名设备')}</div><div class="uid">${esc(u.uid)}</div></td>
+    <td><div class="uid">${esc(u.uid)}</div></td>
     <td><span class="pill">${u.app === 'free' ? '免费版' : 'Pro'}</span></td>
     <td>${esc(fmtTime(u.lastSeen))}</td>
     <td class="num">${fmtNum(u.aiCalls)}</td>

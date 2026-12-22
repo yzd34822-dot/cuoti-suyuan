@@ -39,7 +39,7 @@
   const CONSENT_VERSION = '2026-12-22-v3';
 const TTS_URL = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/tts';
 const USAGE_URL = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/usage';
-const USAGE_APP_VERSION = 'v62';
+const USAGE_APP_VERSION = 'v63';
 let usageInstallId = '';
 try {
   usageInstallId = localStorage.getItem('cuoti.installId') || '';
@@ -50,12 +50,10 @@ try {
     localStorage.setItem('cuoti.installId', usageInstallId);
   }
 } catch (e) { usageInstallId = 'u-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
-function getNickname() { try { return localStorage.getItem('cuoti.nickname') || ''; } catch (e) { return ''; } }
 function reportUsage(event, extra) {
   if (!hasConsent()) return;
   const body = Object.assign({
     uid: usageInstallId,
-    name: getNickname(),
     app: IS_MINE_APP ? 'pro' : 'free',
     event,
     version: USAGE_APP_VERSION,
@@ -504,7 +502,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     mask.innerHTML = `<div class="consent-card">
       <div class="consent-brand"><span class="logo">脉</span><span class="brand-name">题脉</span></div>
       <h2>欢迎使用题脉</h2>
-      <p>开始前，请阅读并同意以下协议。点击“同意并进入”即表示你已阅读并同意《用户协议》和《隐私政策》，其中包括使用 AI 讲解、拍照批改、语音输入/朗读时，将必要的文字、图片、语音发送给第三方服务处理（可能涉及跨境传输）；同时会记录随机设备标识、昵称、设备信息和调用次数，用于统计使用量，不会上传题目内容或对话。我们只会在你主动使用对应功能时申请相机、麦克风权限。</p>
+      <p>开始前，请阅读并同意以下协议。点击“同意并进入”即表示你已阅读并同意《用户协议》和《隐私政策》，其中包括使用 AI 讲解、拍照批改、语音输入/朗读时，将必要的文字、图片、语音发送给第三方服务处理（可能涉及跨境传输）；同时会记录随机设备标识、设备信息和调用次数，用于统计使用量，不会上传题目内容或对话。我们只会在你主动使用对应功能时申请相机、麦克风权限。</p>
       <div class="consent-legal-links">
         <button type="button" data-legal="terms">《用户协议》</button>
         <button type="button" data-legal="privacy">《隐私政策》</button>
@@ -1629,13 +1627,6 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     });
     main.innerHTML = html;
     main.querySelectorAll('[data-cid]').forEach(b => b.addEventListener('click', () => showConcept(b.dataset.cid)));
-    const cloudNick = $('#cloud-nick'), cloudNickSave = $('#cloud-nick-save');
-    if (cloudNickSave) cloudNickSave.addEventListener('click', () => {
-      const v = (cloudNick && cloudNick.value || '').trim().slice(0, 20);
-      try { localStorage.setItem('cuoti.nickname', v); } catch (e) {}
-      reportUsage('profile', { name: v });
-      toast('昵称已保存');
-    });
   }
 
   function renderMapList() {
@@ -3014,12 +3005,6 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         <div class="stat card"><b>${distinctWrong}</b><span>错题</span></div>
         <div class="stat card"><b>${stuck.length}</b><span>卡点概念</span></div>
       </div>`;
-    html += `<div class="section-title"><h2>云端身份</h2><span>只统计使用次数，不上传题目</span></div>
-      <div class="card" style="padding:13px 15px 14px">
-        <input id="cloud-nick" class="fill-input" maxlength="20" placeholder="给自己起个昵称（可留空）" value="${esc(getNickname())}">
-        <button class="btn ghost block" id="cloud-nick-save" style="margin-top:8px">保存昵称</button>
-        <div class="small muted" style="margin-top:7px">设备码 ${esc((usageInstallId || '').slice(0, 8))}…，用于区分不同设备；不会上传题目或对话内容。</div>
-      </div>`;
     if (stuck.length) {
       html += `<div class="section-title"><h2>还亮红灯的概念</h2><span>点开看前置链</span></div><div class="card">`;
       stuck.forEach(([cid, m]) => {
@@ -3066,8 +3051,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">${IS_LOCAL_APP ? '重新加载页面' : '检查更新 / 强制刷新'}</button>
         <div class="small muted" style="margin-top:8px">${IS_LOCAL_APP
-          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v62'
-          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v62'}</div>
+          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v63'
+          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v63'}</div>
         ${IS_LOCAL_APP ? '' : '<button class="btn ghost block" id="btn-install" style="margin-top:8px">安装到手机（像 App 一样全屏）</button>'}
         <button class="btn ghost block" id="btn-ai-settings" style="margin-top:8px">AI 模型设置</button>
       </div>

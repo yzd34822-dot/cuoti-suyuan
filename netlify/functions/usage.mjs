@@ -67,12 +67,11 @@ async function handlePost(req, headers) {
   try { d = await store.get(key, { type: 'json' }); } catch (e) {}
   if (!d || typeof d !== 'object') {
     d = {
-      uid, name: '', app: 'pro', ua: '', ip: '', firstSeen: now, lastSeen: now,
+      uid, app: 'pro', ua: '', ip: '', firstSeen: now, lastSeen: now,
       opens: 0, aiCalls: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0,
       ttsCalls: 0, ttsChars: 0, lectureOpens: 0, models: {},
     };
   }
-  const name = clean(body.name, 24);
   d.uid = uid;
   if (name) d.name = name;
   d.app = body.app === 'free' ? 'free' : 'pro';
@@ -124,7 +123,7 @@ async function handleGet(req, headers) {
   for (const b of blobs) {
     try {
       const d = await store.get(b.key, { type: 'json' });
-      if (d && typeof d === 'object') users.push(d);
+      if (d && typeof d === 'object') { delete d.name; users.push(d); }
     } catch (e) {}
   }
   users.sort((a, b) => (Number(b.totalTokens) || 0) - (Number(a.totalTokens) || 0)
