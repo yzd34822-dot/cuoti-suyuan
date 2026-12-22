@@ -926,3 +926,4 @@ body.teach-call-on{overflow:hidden}
 .tc-done-card .row{justify-content:center}
 .tc-done-card .btn{padding:11px 18px}
 @media(max-width:430px){.teach-grade-grid,.teach-mode-grid{gap:8px}.teach-grade{padding:11px 12px}.teach-mode{padding:11px 12px;min-height:112px}.tc-question{max-height:21vh}.tc-stage{min-height:92px}.tc-orb{width:96px;height:96px}.tc-orb span{font-size:46px}}
+

@@ -36,9 +36,38 @@
   const USE_LOCAL_LECTURE_AUDIO = IS_LOCAL_APP && IS_MINE_APP;
   const CONSENT_KEY = 'cuoti.consent';
   const AI_CONSENT_KEY = 'cuoti.aiConsent';
-  const CONSENT_VERSION = '2026-12-16-v2';
+  const CONSENT_VERSION = '2026-12-22-v3';
 const TTS_URL = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/tts';
 const TEACH_TTS_URL = 'https://voice-preview--cuoti-suyuan.netlify.app/api/tts';
+const USAGE_URL = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/usage';
+const USAGE_APP_VERSION = 'v63';
+let usageInstallId = '';
+try {
+  usageInstallId = localStorage.getItem('cuoti.installId') || '';
+  if (!usageInstallId) {
+    usageInstallId = (window.crypto && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : ('u-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
+    localStorage.setItem('cuoti.installId', usageInstallId);
+  }
+} catch (e) { usageInstallId = 'u-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
+function reportUsage(event, extra) {
+  if (!hasConsent()) return;
+  const body = Object.assign({
+    uid: usageInstallId,
+    app: IS_MINE_APP ? 'pro' : 'free',
+    event,
+    version: USAGE_APP_VERSION,
+  }, extra || {});
+  try {
+    fetch(USAGE_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      keepalive: true,
+    }).catch(() => {});
+  } catch (e) {}
+}
 let ttsOn = true;
 try { if (localStorage.getItem('cuoti.tts') === '0') ttsOn = false; } catch (e) {}
 let ttsQueue = [], ttsToken = 0, ttsAudio = null, ttsCancel = null, ttsRate = 1.25;
@@ -122,6 +151,7 @@ async function speakText(text, onDone, startFraction = 0) {
   if (!ttsOn) return;
   const clean = ttsCleanText(text);
   if (!clean) { if (onDone) onDone(); return; }
+  reportUsage('tts', { chars: clean.length });
   lastSpokenText = text;
   const segs = splitForTts(clean, 140);
   const token = ++ttsToken;
@@ -325,6 +355,10 @@ async function dsChat(system, user, maxTokens) {
   });
   if (!r.ok) throw new Error('DeepSeek HTTP ' + r.status);
   const d = await r.json();
+  try {
+    const u = d.usage || {};
+    reportUsage('ai', { model, provider: 'deepseek', prompt_tokens: u.prompt_tokens || 0, completion_tokens: u.completion_tokens || 0, total_tokens: u.total_tokens || 0 });
+  } catch (e) {}
   const c = (d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || '';
   const m = c.match(/\{[\s\S]*\}/); if (!m) throw new Error('no json');
   return JSON.parse(m[0]);
@@ -348,6 +382,10 @@ async function llmChat(system, user, model, maxTokens) {
   } finally { clearTimeout(tm); }
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const d = await r.json();
+  try {
+    const u = d.usage || {};
+    reportUsage('ai', { model: model || 'glm-4-flash', provider: 'llm', prompt_tokens: u.prompt_tokens || 0, completion_tokens: u.completion_tokens || 0, total_tokens: u.total_tokens || 0 });
+  } catch (e) {}
   const msg = d && d.choices && d.choices[0] && d.choices[0].message;
   const c = msg ? (msg.content || msg.reasoning_content || '') : '';
   const m = c.match(/\{[\s\S]*\}/); if (!m) throw new Error('no json');
@@ -468,7 +506,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     mask.innerHTML = `<div class="consent-card">
       <div class="consent-brand"><span class="logo">脉</span><span class="brand-name">题脉</span></div>
       <h2>欢迎使用题脉</h2>
-      <p>开始前，请阅读并同意以下协议。点击“同意并进入”即表示你已阅读并同意《用户协议》和《隐私政策》，其中包括使用 AI 讲解、拍照批改、语音输入/朗读时，将必要的文字、图片、语音发送给第三方服务处理（可能涉及跨境传输）。我们只会在你主动使用对应功能时申请相机、麦克风权限。</p>
+      <p>开始前，请阅读并同意以下协议。点击“同意并进入”即表示你已阅读并同意《用户协议》和《隐私政策》，其中包括使用 AI 讲解、拍照批改、语音输入/朗读时，将必要的文字、图片、语音发送给第三方服务处理（可能涉及跨境传输）；同时会记录随机设备标识、设备信息和调用次数，用于统计使用量，不会上传题目内容或对话。我们只会在你主动使用对应功能时申请相机、麦克风权限。</p>
       <div class="consent-legal-links">
         <button type="button" data-legal="terms">《用户协议》</button>
         <button type="button" data-legal="privacy">《隐私政策》</button>
@@ -484,7 +522,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     cb.addEventListener('change', () => { ok.disabled = !cb.checked; });
     ok.addEventListener('click', () => {
       if (!cb.checked) return;
-      saveConsent(); mask.remove(); nav('home');
+      saveConsent(); mask.remove(); nav('home'); reportUsage('open');
     });
     mask.querySelector('#consent-refuse').addEventListener('click', () => {
       if (window.CuotiNative && typeof window.CuotiNative.exitApp === 'function') {
@@ -2523,6 +2561,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   async function openLecture(cid) {
     const c = byId[cid]; if (!c) return;
     stopTTS();
+    reportUsage('lecture', { cid });
     const cache = lecCache()[cid];
     const from = view;
     lecture = { cid, from, title: (cache && cache.title) || c.name, slides: cache ? cache.slides : [], source: cache && cache.source, idx: 0, loading: true, error: '', answers: {}, auto: true, speaking: false, paused: false, finished: false, dragging: false, hovering: false, seekStart: 0, askDraft: '', followups: [], askBusy: false };
@@ -3535,8 +3574,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">${IS_LOCAL_APP ? '重新加载页面' : '检查更新 / 强制刷新'}</button>
         <div class="small muted" style="margin-top:8px">${IS_LOCAL_APP
-          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v57'
-          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v58'}</div>
+          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v63'
+          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v63'}</div>
         ${IS_LOCAL_APP ? '' : '<button class="btn ghost block" id="btn-install" style="margin-top:8px">安装到手机（像 App 一样全屏）</button>'}
         <button class="btn ghost block" id="btn-ai-settings" style="margin-top:8px">AI 模型设置</button>
       </div>
@@ -3664,7 +3703,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const t = e.target && e.target.closest ? e.target.closest('[data-legal]') : null;
     if (t) { e.preventDefault(); openLegalDoc(t.getAttribute('data-legal')); }
   });
-  if (hasConsent()) nav('home'); else showConsent();
+  if (hasConsent()) { nav('home'); reportUsage('open'); } else showConsent();
 
   // 清掉 Netlify 免费版注入的徽标 iframe（会挡住底部导航）
   function killHud() {
