@@ -3,6 +3,7 @@ import { getStore } from '@netlify/blobs';
 import { originAllowed, corsHeaders, json, clientIp, takeRateLimit } from '../lib/common.mjs';
 
 const STORE = 'cuoti-usage';
+const QUOTA_STORE = 'cuoti-quota';
 const CORS_HEADERS = 'content-type, x-admin-token';
 const MAX_BODY = 12000;
 
@@ -121,10 +122,19 @@ async function handleGet(req, headers) {
     return json({ error: { code: 'STORE_LIST_FAILED', message: 'store list failed' } }, 500, headers);
   }
   const users = [];
+  const quotaStore = getStore({ name: QUOTA_STORE, consistency: 'strong' });
+  const day = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
   for (const b of blobs) {
     try {
       const d = await store.get(b.key, { type: 'json' });
-      if (d && typeof d === 'object') { delete d.name; users.push(d); }
+      if (d && typeof d === 'object') {
+        delete d.name;
+        try {
+          const q = await quotaStore.get('day:' + day + ':' + d.uid, { type: 'json', consistency: 'strong' });
+          d.dsQuota = { calls: Number(q && q.calls) || 0, tokens: Number(q && q.tokens) || 0 };
+        } catch (e) { d.dsQuota = { calls: 0, tokens: 0 }; }
+        users.push(d);
+      }
     } catch (e) {}
   }
   users.sort((a, b) => (Number(b.totalTokens) || 0) - (Number(a.totalTokens) || 0)

@@ -40,7 +40,7 @@
 const TTS_URL = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/tts';
 const TEACH_TTS_URL = 'https://voice-preview--cuoti-suyuan.netlify.app/api/tts';
 const USAGE_URL = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/usage';
-const USAGE_APP_VERSION = 'v63';
+const USAGE_APP_VERSION = 'v66';
 let usageInstallId = '';
 try {
   usageInstallId = localStorage.getItem('cuoti.installId') || '';
@@ -331,6 +331,7 @@ function setTtsOn(v) {
 }
 
 const AI_API = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/translate';
+const DEEPSEEK_PROXY = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/deepseek';
 const DIAG_SYS = '你是「错题溯源」的数学诊断老师。学生做错了一道题，并（可选地）说了他的思路。你要判断他真正卡住的是哪一个前置概念，而不是笼统地说粗心或"这题不会"。规则：1. 只依据学生真的说过的内容判断；不要编造他没说过的话。如果他没说思路，就根据题目所依赖的概念与权重，选最可能的主考点/前置概念。2. conceptId 必须来自给出的 candidates 列表。优先选具体的前置概念，不要选笼统的"计算"。3. 不要直接给出这道题的最终答案；给一个能让他自己迈下一步的提示（hint）和一个只用于自查的追问（followup）。followup 不要对数学概念下结论、不要编造例子，只问“这一步为什么这样做/这个知识点怎么用”之类的问题。4. breakpoint 用一句话复述他思路里断掉或出错的地方（如果他没说思路，写"没有说思路，按题目依赖推断"）。5. 输出严格 JSON，字段：verdict、conceptId、conceptName、confidence、breakpoint、why、hint、reviewRef、followup。';
 let aiCfg = { dsKey: '', use: false };
 try { aiCfg = Object.assign(aiCfg, JSON.parse(localStorage.getItem('cuoti.ai') || '{}')); } catch (e) {}
@@ -347,13 +348,40 @@ try {
   }
 } catch (e) {}
 async function dsChat(system, user, maxTokens) {
-  // DeepSeek V4.1 Flash（deepseek-flash）默认；可在「我的 → AI 模型」切到 V4 Pro（deepseek-v4-pro）
+  // DeepSeek V4.1 Flash（deepseek-flash）默认；可在「我的 → AI 模型」切到 V4 Pro（deepseek-v4-pro）。
+  // Pro/内置 Key 版走自有代理，按设备限额；网页/自备 Key 版保留直连。
   const model = aiCfg.dsModel === 'pro' ? 'deepseek-v4-pro' : 'deepseek-flash';
-  const r = await fetch('https://api.deepseek.com/chat/completions', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + aiCfg.dsKey },
-    body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }], temperature: 0.2, max_tokens: maxTokens || 1600, response_format: { type: 'json_object' } })
-  });
-  if (!r.ok) throw new Error('DeepSeek HTTP ' + r.status);
+  let r;
+  if (IS_MINE_APP) {
+    r = await fetch(DEEPSEEK_PROXY, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        uid: usageInstallId,
+        messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+        temperature: 0.2,
+        max_tokens: maxTokens || 1600,
+        response_format: { type: 'json_object' }
+      })
+    });
+  } else {
+    r = await fetch('https://api.deepseek.com/chat/completions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + aiCfg.dsKey },
+      body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }], temperature: 0.2, max_tokens: maxTokens || 1600, response_format: { type: 'json_object' } })
+    });
+  }
+  if (!r.ok) {
+    if (r.status === 429) {
+      let err = null;
+      try { err = await r.json(); } catch (e) {}
+      if (err && err.error && err.error.code === 'DEEPSEEK_QUOTA') {
+        showQuotaNotice();
+        return await llmChat(system, user, 'glm-4-flash', maxTokens);
+      }
+    }
+    throw new Error('DeepSeek HTTP ' + r.status);
+  }
   const d = await r.json();
   try {
     const u = d.usage || {};
@@ -362,6 +390,16 @@ async function dsChat(system, user, maxTokens) {
   const c = (d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || '';
   const m = c.match(/\{[\s\S]*\}/); if (!m) throw new Error('no json');
   return JSON.parse(m[0]);
+}
+function showQuotaNotice() {
+  try {
+    const t = document.getElementById('toast');
+    if (!t) return;
+    t.textContent = '今日 DeepSeek 额度已用完，已自动切换免费模型';
+    t.classList.add('show');
+    clearTimeout(showQuotaNotice._t);
+    showQuotaNotice._t = setTimeout(() => t.classList.remove('show'), 4200);
+  } catch (e) {}
 }
 function dsEnabled() { return !!(aiCfg.use && (aiCfg.dsKey || '').trim()); }
 async function askAI(system, user, maxTokens) {
@@ -3574,7 +3612,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div class="card" style="padding:13px 15px 14px">
         <button class="btn primary block" id="btnForceUpdate">${IS_LOCAL_APP ? '重新加载页面' : '检查更新 / 强制刷新'}</button>
         <div class="small muted" style="margin-top:8px">${IS_LOCAL_APP
-          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v63'
+          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v66'
           : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v63'}</div>
         ${IS_LOCAL_APP ? '' : '<button class="btn ghost block" id="btn-install" style="margin-top:8px">安装到手机（像 App 一样全屏）</button>'}
         <button class="btn ghost block" id="btn-ai-settings" style="margin-top:8px">AI 模型设置</button>

@@ -3,3 +3,4 @@
 /api/xf-auth    /.netlify/functions/xf-auth    200
 
 /api/usage     /.netlify/functions/usage    200
+/api/deepseek  /.netlify/functions/deepseek 200
