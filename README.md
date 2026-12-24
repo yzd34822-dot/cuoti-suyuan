@@ -56,6 +56,7 @@ https://yzd34822-dot.github.io/cuoti-suyuan/
 ### 云端内容更新（1.9.12 起）
 - 清单：`ota/manifest.json`，稳定地址 `https://ota--cuoti-suyuan.netlify.app/ota/manifest.json`
 - App 启动后后台检查清单；只下载 SHA-256 变化的文件（5 路并发），所有文件校验通过才切换，失败继续用旧内容
+- 更新范围包括题库、课件、音频，以及 `app.js` 的界面逻辑（本次返回保留滚动位置就是这么推的）
 - 下载完成后弹「内容已更新」；点「立即重启」立刻加载，点「稍后」下次启动生效
 - App 新版本在清单 `apps.mine/free` 里；弹窗提供「立即更新 / 稍后再说」，下载后走系统安装器（Android 不允许普通应用静默安装 APK）
 - 发布内容更新：

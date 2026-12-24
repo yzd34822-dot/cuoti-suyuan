@@ -30,7 +30,7 @@ REPO = "https://github.com/yzd34822-dot/cuoti-suyuan"
 CORE = [
     "data.js", "bank_extra.js", "labs.js", "lecture_meta.js",
     "lectures_7a.js", "lectures_7b.js", "lectures_8a.js",
-    "lectures_8b.js", "lectures_9a.js", "lectures_9b.js",
+    "lectures_8b.js", "lectures_9a.js", "lectures_9b.js", "app.js",
 ]
 
 

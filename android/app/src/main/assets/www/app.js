@@ -40,7 +40,7 @@
 const TTS_URL = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/tts';
 const TEACH_TTS_URL = 'https://voice-preview--cuoti-suyuan.netlify.app/api/tts';
 const USAGE_URL = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/usage';
-const USAGE_APP_VERSION = 'v67';
+const USAGE_APP_VERSION = 'v68';
 let usageInstallId = '';
 try {
   usageInstallId = localStorage.getItem('cuoti.installId') || '';
@@ -467,6 +467,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   const updateShownContent = {};
   const UPDATE_ANNOUNCED_KEY = 'cuoti.update.announcedContent';
   const UPDATE_SNOOZE_KEY = 'cuoti.update.snooze';
+  let renderedView = '';
+  const navScroll = {};
 
   function toast(msg) {
     const t = $('#toast'); t.textContent = msg; t.classList.add('show');
@@ -481,7 +483,19 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   function qChapter(q) { const cid = primaryConcept(q); return conceptChapter(cid) || q.chapter || '其他'; }
 
   /* ---------- 导航 ---------- */
-  function nav(v) {
+  function scrollKeyFor(v) {
+    if (v === 'concept') return 'concept:' + (currentConcept || '');
+    if (v === 'lecture') return 'lecture:' + (lecture ? lecture.cid : '');
+    return v;
+  }
+  function nav(v, opts) {
+    opts = opts || {};
+    const fromView = renderedView || view;
+    if (fromView && fromView !== v) {
+      const key = scrollKeyFor(fromView);
+      if (key) navScroll[key] = window.scrollY || window.pageYOffset || 0;
+    }
+    const restoreY = opts.restore ? (navScroll[scrollKeyFor(v)] || 0) : 0;
     view = v; sheetOpen = false; $('#sheet').classList.add('hidden');
     if (v !== 'teach' && teachCall) teachStopCall();
     if (v !== 'lecture') { const cr = document.getElementById('classroom'); if (cr) cr.remove(); document.body.classList.remove('classroom-on'); }
@@ -497,7 +511,12 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     else if (v === 'quiz') renderQuiz();
     else if (v === 'lecture') renderLecture();
     else if (v === 'teach') renderTeach();
-    window.scrollTo({ top: 0 });
+    renderedView = v;
+    if (restoreY > 0) {
+      requestAnimationFrame(() => window.scrollTo(0, restoreY));
+    } else {
+      window.scrollTo({ top: 0 });
+    }
   }
 
   async function forceUpdate() {
@@ -1192,7 +1211,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     html += `</div>`;
     main.innerHTML = html;
 
-    const exit = $('#quiz-exit'); if (exit) exit.addEventListener('click', () => { session = null; nav('home'); });
+    const exit = $('#quiz-exit'); if (exit) exit.addEventListener('click', () => { session = null; nav('home', { restore: true }); });
     main.querySelectorAll('[data-opt]').forEach(b => b.addEventListener('click', () => {
       if (session.state !== 'answering') return;
       session.selected = b.dataset.opt; renderQuiz();
@@ -1811,7 +1830,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       if (startBtn) startBtn.addEventListener('click', () => startRecommendSession(s, plan));
     }
     const again = $('#btn-again-paper'); if (again) again.addEventListener('click', () => startDiagnostic(s.grade));
-    const home = $('#btn-result-home'); if (home) home.addEventListener('click', () => { session = null; nav('home'); });
+    const home = $('#btn-result-home'); if (home) home.addEventListener('click', () => { session = null; nav('home', { restore: true }); });
     window.scrollTo({ top: 0 });
   }
 
@@ -2170,12 +2189,11 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       </div>
       <button class="btn primary block" id="cp-lecture" style="margin-top:10px">🎬 先听这一课${(window.CUOTI_LECTURE_META || {})[c.id] ? ' · 约 ' + (window.CUOTI_LECTURE_META || {})[c.id].minutes + ' 分钟' : ''}（固定课件）</button>`;
     main.innerHTML = html;
-    window.scrollTo({ top: 0 });
     const host = $('#lab-host');
     if (window.CUOTI_LABS) window.CUOTI_LABS.mount(c, host);
-    $('#cp-back').addEventListener('click', () => nav('map'));
-    $('#cp-map').addEventListener('click', () => nav('map'));
-    main.querySelectorAll('[data-jump]').forEach(b => b.addEventListener('click', () => { currentConcept = b.dataset.jump; renderConcept(); }));
+    $('#cp-back').addEventListener('click', () => nav('map', { restore: true }));
+    $('#cp-map').addEventListener('click', () => nav('map', { restore: true }));
+    main.querySelectorAll('[data-jump]').forEach(b => b.addEventListener('click', () => { currentConcept = b.dataset.jump; renderConcept(); window.scrollTo({ top: 0 }); }));
     const cpLec = $('#cp-lecture'); if (cpLec) cpLec.addEventListener('click', () => openLecture(c.id));
     $('#cp-practice').addEventListener('click', () => {
       const pool = D.questions.filter(q => primaryConcept(q) === c.id || Object.keys(q.concepts || {}).includes(c.id));
@@ -2476,7 +2494,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     main.innerHTML = html;
     window.scrollTo({ top: 0 });
 
-    $('#ph-back').addEventListener('click', () => { resetPhoto(); nav('home'); });
+    $('#ph-back').addEventListener('click', () => { resetPhoto(); nav('home', { restore: true }); });
     const file = $('#photo-file');
     $('#photo-pick').addEventListener('click', () => file.click());
     file.addEventListener('change', async () => {
@@ -3296,9 +3314,9 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     if (lecTimelineTimer) { clearInterval(lecTimelineTimer); lecTimelineTimer = null; }
     stopTTS();
     leaveClassroomRoot();
-    if (lecture && lecture.from === 'quiz' && session) { view = 'quiz'; nav('quiz'); return; }
+    if (lecture && lecture.from === 'quiz' && session) { view = 'quiz'; nav('quiz', { restore: true }); return; }
     if (lecture) currentConcept = lecture.cid;
-    view = 'concept'; nav('concept');
+    view = 'concept'; nav('concept', { restore: true });
   }
 
   /* ================= 讲题 · AI同学 ================= */
@@ -3880,7 +3898,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
         <button class="btn primary block" id="btnForceUpdate"${IS_LOCAL_APP && updateChecking ? ' disabled' : ''}>${IS_LOCAL_APP ? (updateChecking ? '正在检查更新…' : '检查更新') : '检查更新 / 强制刷新'}</button>
         <div class="small muted" style="margin-top:8px" id="updateInfo">${IS_LOCAL_APP
           ? '内容自动更新，启动时后台检查；只有 App 壳更新才需要安装新版。'
-          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v67'}</div>
+          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v68'}</div>
         ${IS_LOCAL_APP ? '' : '<button class="btn ghost block" id="btn-install" style="margin-top:8px">安装到手机（像 App 一样全屏）</button>'}
         <button class="btn ghost block" id="btn-ai-settings" style="margin-top:8px">AI 模型设置</button>
       </div>
@@ -4004,10 +4022,10 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     if (sheetOpen) { hideSheet(); return true; }
     if (view === 'teach' && teachCall) { teachEndCall(); return true; }
     if (view === 'lecture') { lectureBack(); return true; }
-    if (view === 'quiz') { session = null; nav('home'); return true; }
-    if (view === 'photo') { resetPhoto(); nav('home'); return true; }
-    if (view === 'concept') { nav('map'); return true; }
-    if (view === 'map' || view === 'me' || view === 'teach') { nav('home'); return true; }
+    if (view === 'quiz') { session = null; nav('home', { restore: true }); return true; }
+    if (view === 'photo') { resetPhoto(); nav('home', { restore: true }); return true; }
+    if (view === 'concept') { nav('map', { restore: true }); return true; }
+    if (view === 'map' || view === 'me' || view === 'teach') { nav('home', { restore: true }); return true; }
     return false;
   }
   window.handleAppBack = handleAppBack;

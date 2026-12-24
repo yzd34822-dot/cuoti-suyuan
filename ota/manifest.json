@@ -1,13 +1,12 @@
 {
   "schema": 1,
-  "generatedAt": "2026-12-24T15:21:34.706869+00:00",
-  "contentVersionCode": 2026122502,
-  "contentVersion": "2026.12.25.2",
+  "generatedAt": "2026-12-24T15:27:55.639246+00:00",
+  "contentVersionCode": 2026122503,
+  "contentVersion": "2026.12.25.3",
   "notes": [
-    "分式方程：新增增根检验互动模型",
-    "分式方程的应用：新增行程问题时间差模型",
-    "分式的加减法、乘除法：分别提供独立互动模型",
-    "保留 2026.12.25.1 对两道整式乘法填空题答案的修正"
+    "返回上一页时保留原来的滚动位置，不再跳回顶部",
+    "分式互动模型按知识点区分：增根、行程应用、通分、乘除",
+    "保留两道整式乘法填空题的答案修正"
   ],
   "minAppVersionCode": 22,
   "files": [
@@ -70,6 +69,12 @@
       "size": 263461,
       "sha256": "4665ef6b85425e79fa102282b8ef2eb1e841c9adc172f53248e21dbdea9c8d86",
       "url": "https://ota--cuoti-suyuan.netlify.app/ota/files/4665ef6b85425e79fa102282b8ef2eb1e841c9adc172f53248e21dbdea9c8d86/lectures_9b.js"
+    },
+    {
+      "path": "app.js",
+      "size": 240425,
+      "sha256": "ff54c36727ff413e0a43f300817b1fa09db55eb872ce5f9176e43bb237877cca",
+      "url": "https://ota--cuoti-suyuan.netlify.app/ota/files/ff54c36727ff413e0a43f300817b1fa09db55eb872ce5f9176e43bb237877cca/app.js"
     },
     {
       "path": "audio/8a_211_0.ogg",
