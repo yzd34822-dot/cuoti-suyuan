@@ -8,3 +8,5 @@ downloads/
 *.apk
 *.p12
 *.keystore
+
+.build-artifact/

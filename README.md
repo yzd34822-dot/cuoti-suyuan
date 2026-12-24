@@ -50,8 +50,20 @@ https://yzd34822-dot.github.io/cuoti-suyuan/
 - `android/app/src/main/assets/www/` 内置网页、题库、课件、图标；启动直接读本地资源，不再先请求 GitHub Pages
 - WebView 使用同源新路径 `/cuoti-suyuan-local/` 拦截到 APK assets，保留原 `localStorage` 记录，避开旧 Service Worker 缓存
 - 本地模式跳过 Service Worker；AI 讲解/拍照批改仍需联网
-- 更新内容：安装新版 APK
+- 内容（题库/课件/音频）启动时后台自动更新；只有 App 壳变化才安装新版 APK
 - 从旧 debug 测试版首次升级可能需要先卸载旧版；本版起使用固定发布签名，后续可直接覆盖升级
+
+### 云端内容更新（1.9.12 起）
+- 清单：`ota/manifest.json`，稳定地址 `https://ota--cuoti-suyuan.netlify.app/ota/manifest.json`
+- App 启动后后台检查清单；只下载 SHA-256 变化的文件（5 路并发），所有文件校验通过才切换，失败继续用旧内容
+- 下载完成后弹「内容已更新」；点「立即重启」立刻加载，点「稍后」下次启动生效
+- App 新版本在清单 `apps.mine/free` 里；弹窗提供「立即更新 / 稍后再说」，下载后走系统安装器（Android 不允许普通应用静默安装 APK）
+- 发布内容更新：
+  1. 改 `android/app/src/main/assets/www/` 或 `android/app/src/mine/assets/www/audio/` 下的内容文件
+  2. 运行 `python3 tools/ota_release.py --content-code 2026122502 --content-label 2026.12.25.2 --content-note "更新说明"`
+  3. 运行 `tools/publish_ota.sh "更新说明"` 发布清单和素材到 Netlify
+  4. 只有壳变化才重打 APK，并把 APK 和 SHA-256 填进 `apps`（`--mine-apk` / `--free-apk`）
+- APK 发布后，把 `downloads/<版本>/` 上传到同一个 Netlify 别名；下载页使用该地址
 
 ## v44 分式渲染
 - 题面、选项、解析、推荐和历史记录中的 `a/b` 分式显示为竖式分数

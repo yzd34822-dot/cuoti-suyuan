@@ -1,18 +1,19 @@
 {
   "schema": 1,
-  "generatedAt": "2026-12-24T14:54:02.662864+00:00",
-  "contentVersionCode": 2026122401,
-  "contentVersion": "2026.12.24.1",
+  "generatedAt": "2026-12-24T15:14:09.744323+00:00",
+  "contentVersionCode": 2026122501,
+  "contentVersion": "2026.12.25.1",
   "notes": [
-    "优化内容加载稳定性"
+    "修正两道整式乘法填空题的答案判定：8a_m1_6、8a_m1_8",
+    "题目答案与解析保持一致，提升批改准确性"
   ],
   "minAppVersionCode": 22,
   "files": [
     {
       "path": "data.js",
-      "size": 147460,
-      "sha256": "684577d66a748f9849ba9370605a07761a1655f237cf1f5b0991e20f68d51932",
-      "url": "https://ota--cuoti-suyuan.netlify.app/ota/files/684577d66a748f9849ba9370605a07761a1655f237cf1f5b0991e20f68d51932/data.js"
+      "size": 147470,
+      "sha256": "ac6eaea67357a718e67ac164ed4adc74552a1f4a7ab29fdc298b06f47d399a08",
+      "url": "https://ota--cuoti-suyuan.netlify.app/ota/files/ac6eaea67357a718e67ac164ed4adc74552a1f4a7ab29fdc298b06f47d399a08/data.js"
     },
     {
       "path": "bank_extra.js",
@@ -211,8 +212,8 @@
     "mine": {
       "versionCode": 22,
       "versionName": "1.9.12",
-      "size": 0,
-      "sha256": "",
+      "size": 208179064,
+      "sha256": "9441aada9156b25b89554f9b5271ca391a2c4a8bfa0204c1d1b946b6709063cf",
       "notes": [
         "新增云端内容自动更新：知识点、题库、课件和音频无需重装即可更新",
         "新增 App 版本提示：立即更新 / 稍后再说",
@@ -226,8 +227,8 @@
     "free": {
       "versionCode": 22,
       "versionName": "1.9.12",
-      "size": 0,
-      "sha256": "",
+      "size": 864564,
+      "sha256": "0785af35eb58b2e27064574751eb2d3e966684474e4a9ff7282587feeeccc68c",
       "notes": [
         "新增云端内容自动更新：知识点、题库、课件和音频无需重装即可更新",
         "新增 App 版本提示：立即更新 / 稍后再说",

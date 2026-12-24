@@ -162,6 +162,11 @@ def main() -> int:
     }
     OTA.mkdir(parents=True, exist_ok=True)
     MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    keep = {f["sha256"] for f in files}
+    if FILES_DIR.is_dir():
+        for d in FILES_DIR.iterdir():
+            if d.is_dir() and d.name not in keep:
+                shutil.rmtree(d)
     total = sum(f["size"] for f in files)
     print(f"content {content_label} ({content_code}): {len(files)} files, {total/1024/1024:.2f} MB")
     print(f"manifest: {MANIFEST}")
