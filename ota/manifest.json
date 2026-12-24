@@ -1,0 +1,242 @@
+{
+  "schema": 1,
+  "generatedAt": "2026-12-24T14:48:04.296911+00:00",
+  "contentVersionCode": 2026122401,
+  "contentVersion": "2026.12.24.1",
+  "notes": [
+    "优化内容加载稳定性"
+  ],
+  "minAppVersionCode": 22,
+  "files": [
+    {
+      "path": "data.js",
+      "size": 147460,
+      "sha256": "684577d66a748f9849ba9370605a07761a1655f237cf1f5b0991e20f68d51932",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/684577d66a748f9849ba9370605a07761a1655f237cf1f5b0991e20f68d51932/data.js"
+    },
+    {
+      "path": "bank_extra.js",
+      "size": 31533,
+      "sha256": "ba3a3a9986f0d8b3ef9a321f3b8f39e3fa3cb4616920087e79554b0af1922832",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/ba3a3a9986f0d8b3ef9a321f3b8f39e3fa3cb4616920087e79554b0af1922832/bank_extra.js"
+    },
+    {
+      "path": "labs.js",
+      "size": 79665,
+      "sha256": "e3be45c61f02792484665504636a88eca5da9b92adc3b9150a2732cdeb3d3b73",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/e3be45c61f02792484665504636a88eca5da9b92adc3b9150a2732cdeb3d3b73/labs.js"
+    },
+    {
+      "path": "lecture_meta.js",
+      "size": 11386,
+      "sha256": "ba21b7aa952a535d3d78b4e568682ad25172f3f084c4eb0204eb27e143527f93",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/ba21b7aa952a535d3d78b4e568682ad25172f3f084c4eb0204eb27e143527f93/lecture_meta.js"
+    },
+    {
+      "path": "lectures_7a.js",
+      "size": 243088,
+      "sha256": "1e47645db60e44f6401d44761eef786d8e1c4f3be892498b24685dc7d2992362",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/1e47645db60e44f6401d44761eef786d8e1c4f3be892498b24685dc7d2992362/lectures_7a.js"
+    },
+    {
+      "path": "lectures_7b.js",
+      "size": 254823,
+      "sha256": "c13c1717a5f2e04bc8948df859f02d87245cb7e9b7251b98e3a92b24aeae05f6",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/c13c1717a5f2e04bc8948df859f02d87245cb7e9b7251b98e3a92b24aeae05f6/lectures_7b.js"
+    },
+    {
+      "path": "lectures_8a.js",
+      "size": 361103,
+      "sha256": "a9e8dc7b97e8272f94d42363b5f6cb14de706b073e0dffb6ba0f32058becd29a",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/a9e8dc7b97e8272f94d42363b5f6cb14de706b073e0dffb6ba0f32058becd29a/lectures_8a.js"
+    },
+    {
+      "path": "lectures_8b.js",
+      "size": 280233,
+      "sha256": "32cc4f8198f50a80a3b9aaa13df48d817c653c77ef3f27451ef0a36a9f281937",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/32cc4f8198f50a80a3b9aaa13df48d817c653c77ef3f27451ef0a36a9f281937/lectures_8b.js"
+    },
+    {
+      "path": "lectures_9a.js",
+      "size": 268451,
+      "sha256": "c4c305f2a5d934f7723627f19eb8a27a5cefde53b5ac045d7926afa12e3eb205",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/c4c305f2a5d934f7723627f19eb8a27a5cefde53b5ac045d7926afa12e3eb205/lectures_9a.js"
+    },
+    {
+      "path": "lectures_9b.js",
+      "size": 263461,
+      "sha256": "4665ef6b85425e79fa102282b8ef2eb1e841c9adc172f53248e21dbdea9c8d86",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/4665ef6b85425e79fa102282b8ef2eb1e841c9adc172f53248e21dbdea9c8d86/lectures_9b.js"
+    },
+    {
+      "path": "audio/8a_211_0.ogg",
+      "size": 117757,
+      "sha256": "2e040d61604d68b0704ec8454f1f04dfd93af08eeab59059da43f157afbaab4b",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/2e040d61604d68b0704ec8454f1f04dfd93af08eeab59059da43f157afbaab4b/8a_211_0.ogg"
+    },
+    {
+      "path": "audio/8a_211_1.ogg",
+      "size": 115973,
+      "sha256": "daefba2407e549b9ea3294ebfc7418397d5f1b092e24bce353689fddaf6bc407",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/daefba2407e549b9ea3294ebfc7418397d5f1b092e24bce353689fddaf6bc407/8a_211_1.ogg"
+    },
+    {
+      "path": "audio/8a_211_10.ogg",
+      "size": 104017,
+      "sha256": "40494f1642e3e6f880e89f9d0f09215cf5897473eca65ef466dc1f5d8a4bf3bd",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/40494f1642e3e6f880e89f9d0f09215cf5897473eca65ef466dc1f5d8a4bf3bd/8a_211_10.ogg"
+    },
+    {
+      "path": "audio/8a_211_2.ogg",
+      "size": 137318,
+      "sha256": "9f9e1d472c76fcddefdf70c300cd78acb6b2997cdb86ea20d72ffbb678d3644a",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/9f9e1d472c76fcddefdf70c300cd78acb6b2997cdb86ea20d72ffbb678d3644a/8a_211_2.ogg"
+    },
+    {
+      "path": "audio/8a_211_3.ogg",
+      "size": 123511,
+      "sha256": "57584ce7b71531b0d5e3be1ec5a57c609c05237f760e0b20285eb8d785259e45",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/57584ce7b71531b0d5e3be1ec5a57c609c05237f760e0b20285eb8d785259e45/8a_211_3.ogg"
+    },
+    {
+      "path": "audio/8a_211_4.ogg",
+      "size": 134571,
+      "sha256": "b187973ade31a388be634e8d128b7f11408d952a9f941fae9bcdc431429aa077",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/b187973ade31a388be634e8d128b7f11408d952a9f941fae9bcdc431429aa077/8a_211_4.ogg"
+    },
+    {
+      "path": "audio/8a_211_5.ogg",
+      "size": 150548,
+      "sha256": "9633aeb9e2e210d39fe6ba520f1263514404b5ec060eb6eacfdeb620153e688c",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/9633aeb9e2e210d39fe6ba520f1263514404b5ec060eb6eacfdeb620153e688c/8a_211_5.ogg"
+    },
+    {
+      "path": "audio/8a_211_6.ogg",
+      "size": 134599,
+      "sha256": "d76aec26d1f6eff76d26fd81c7795f36de6c8b13f6b091b7412c0c7619a80156",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/d76aec26d1f6eff76d26fd81c7795f36de6c8b13f6b091b7412c0c7619a80156/8a_211_6.ogg"
+    },
+    {
+      "path": "audio/8a_211_7.ogg",
+      "size": 116486,
+      "sha256": "233be6a424d9bb48f9bc6e1db6a959d32e0cceed7087d657f8a5c7f3ccaa3b2b",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/233be6a424d9bb48f9bc6e1db6a959d32e0cceed7087d657f8a5c7f3ccaa3b2b/8a_211_7.ogg"
+    },
+    {
+      "path": "audio/8a_211_8.ogg",
+      "size": 95044,
+      "sha256": "43cc5396f4376bdf72b5a496539ccae568a32794b5efb857e4bda2944c8d885e",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/43cc5396f4376bdf72b5a496539ccae568a32794b5efb857e4bda2944c8d885e/8a_211_8.ogg"
+    },
+    {
+      "path": "audio/8a_211_9.ogg",
+      "size": 107176,
+      "sha256": "9564b100149b3488fb460fe0889fcba1c01f934300c85575c12c856975c48921",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/9564b100149b3488fb460fe0889fcba1c01f934300c85575c12c856975c48921/8a_211_9.ogg"
+    },
+    {
+      "path": "audio/8a_212_0.ogg",
+      "size": 128191,
+      "sha256": "81acc857b76742a8ac1554cb051209da4e69d48ef955a385874b9032b23bc865",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/81acc857b76742a8ac1554cb051209da4e69d48ef955a385874b9032b23bc865/8a_212_0.ogg"
+    },
+    {
+      "path": "audio/8a_212_1.ogg",
+      "size": 119155,
+      "sha256": "cfbb9d0ad67e59640aa677cdeb04469abc3c5b00145b27f2b3592f94afd4ebc2",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/cfbb9d0ad67e59640aa677cdeb04469abc3c5b00145b27f2b3592f94afd4ebc2/8a_212_1.ogg"
+    },
+    {
+      "path": "audio/8a_212_10.ogg",
+      "size": 112377,
+      "sha256": "bfee29600cd6db23cb8f466fa4e4163f553e5df5c8028fd348f095e151d2e4f1",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/bfee29600cd6db23cb8f466fa4e4163f553e5df5c8028fd348f095e151d2e4f1/8a_212_10.ogg"
+    },
+    {
+      "path": "audio/8a_212_11.ogg",
+      "size": 112377,
+      "sha256": "c191f870cd12447a53f36af215d527ec86aa02911e64ce1b473724b7d0bdcf72",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/c191f870cd12447a53f36af215d527ec86aa02911e64ce1b473724b7d0bdcf72/8a_212_11.ogg"
+    },
+    {
+      "path": "audio/8a_212_2.ogg",
+      "size": 186705,
+      "sha256": "a382ac2e991cb2810f8230ee828026666c0daab112b23bb530eab861dfac56b4",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/a382ac2e991cb2810f8230ee828026666c0daab112b23bb530eab861dfac56b4/8a_212_2.ogg"
+    },
+    {
+      "path": "audio/8a_212_3.ogg",
+      "size": 143429,
+      "sha256": "aabd0047b7ef91f01006db88d424bd88f71a6d78fbcf0dba0cd53f1f09000a7b",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/aabd0047b7ef91f01006db88d424bd88f71a6d78fbcf0dba0cd53f1f09000a7b/8a_212_3.ogg"
+    },
+    {
+      "path": "audio/8a_212_4.ogg",
+      "size": 182269,
+      "sha256": "33998a2befc4c152ff8f9ee06caf678bf3025b642a7082d28bd9cb5d23cc611a",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/33998a2befc4c152ff8f9ee06caf678bf3025b642a7082d28bd9cb5d23cc611a/8a_212_4.ogg"
+    },
+    {
+      "path": "audio/8a_212_5.ogg",
+      "size": 124166,
+      "sha256": "281b3f1bbceb5e5060eac4830be7b54970632088053198b427d2feaee0a0af88",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/281b3f1bbceb5e5060eac4830be7b54970632088053198b427d2feaee0a0af88/8a_212_5.ogg"
+    },
+    {
+      "path": "audio/8a_212_6.ogg",
+      "size": 124131,
+      "sha256": "30cf3e9b9ee0fb3317ee5c7626a14d9215b377b08543764d60392ca472d3ba69",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/30cf3e9b9ee0fb3317ee5c7626a14d9215b377b08543764d60392ca472d3ba69/8a_212_6.ogg"
+    },
+    {
+      "path": "audio/8a_212_7.ogg",
+      "size": 104872,
+      "sha256": "6fabee863f4d69461d887ab579624f5d3bc68d174918bbf74377f66f2a3b08fd",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/6fabee863f4d69461d887ab579624f5d3bc68d174918bbf74377f66f2a3b08fd/8a_212_7.ogg"
+    },
+    {
+      "path": "audio/8a_212_8.ogg",
+      "size": 94989,
+      "sha256": "3ab6d6b766006b059c3072c563f797ecd73e9248cd6d7ceed7d319512d88144c",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/3ab6d6b766006b059c3072c563f797ecd73e9248cd6d7ceed7d319512d88144c/8a_212_8.ogg"
+    },
+    {
+      "path": "audio/8a_212_9.ogg",
+      "size": 103536,
+      "sha256": "e1bd23d30eebe42b03f682e056dfaeadd1ae13b7d89b149238496984e774888a",
+      "url": "https://cuoti-suyuan.netlify.app/ota/files/e1bd23d30eebe42b03f682e056dfaeadd1ae13b7d89b149238496984e774888a/8a_212_9.ogg"
+    }
+  ],
+  "apps": {
+    "mine": {
+      "versionCode": 22,
+      "versionName": "1.9.12",
+      "size": 0,
+      "sha256": "",
+      "notes": [
+        "新增云端内容自动更新：知识点、题库、课件和音频无需重装即可更新",
+        "新增 App 版本提示：立即更新 / 稍后再说",
+        "优化更新下载与断点容错，提升稳定性"
+      ],
+      "urls": [
+        "https://cuoti-suyuan.netlify.app/downloads/1.9.12/app-mine-release.apk",
+        "https://github.com/yzd34822-dot/cuoti-suyuan/releases/download/v1.9.12/app-mine-release.apk"
+      ]
+    },
+    "free": {
+      "versionCode": 22,
+      "versionName": "1.9.12",
+      "size": 0,
+      "sha256": "",
+      "notes": [
+        "新增云端内容自动更新：知识点、题库、课件和音频无需重装即可更新",
+        "新增 App 版本提示：立即更新 / 稍后再说",
+        "优化更新下载与断点容错，提升稳定性"
+      ],
+      "urls": [
+        "https://cuoti-suyuan.netlify.app/downloads/1.9.12/app-free-release.apk",
+        "https://github.com/yzd34822-dot/cuoti-suyuan/releases/download/v1.9.12/app-free-release.apk"
+      ]
+    }
+  }
+}

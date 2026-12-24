@@ -40,7 +40,7 @@
 const TTS_URL = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/tts';
 const TEACH_TTS_URL = 'https://voice-preview--cuoti-suyuan.netlify.app/api/tts';
 const USAGE_URL = 'https://cuoti-api--cuoti-suyuan.netlify.app/api/usage';
-const USAGE_APP_VERSION = 'v66';
+const USAGE_APP_VERSION = 'v67';
 let usageInstallId = '';
 try {
   usageInstallId = localStorage.getItem('cuoti.installId') || '';
@@ -460,6 +460,13 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   let teachCall = null;
   let lecTimelineTimer = null;
   let sheetOpen = false;
+  let updateState = null;
+  let updateChecking = false;
+  let updateDialog = null;
+  let updateCheckTimer = null;
+  const updateShownContent = {};
+  const UPDATE_ANNOUNCED_KEY = 'cuoti.update.announcedContent';
+  const UPDATE_SNOOZE_KEY = 'cuoti.update.snooze';
 
   function toast(msg) {
     const t = $('#toast'); t.textContent = msg; t.classList.add('show');
@@ -503,6 +510,266 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     try { if (window.caches) { const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k))); } } catch (e) {}
     location.replace(location.pathname + '?u=' + Date.now());
   }
+
+  /* ---------- 云端内容更新 / APK 更新提示 ---------- */
+  function updateNativeAvailable() {
+    return !!(window.CuotiNative && typeof window.CuotiNative.getUpdateState === 'function'
+      && typeof window.CuotiNative.checkForUpdates === 'function');
+  }
+  function updateAnnouncedContent() {
+    try { return parseInt(localStorage.getItem(UPDATE_ANNOUNCED_KEY) || '0', 10) || 0; }
+    catch (e) { return 0; }
+  }
+  function setUpdateAnnouncedContent(code) {
+    try { localStorage.setItem(UPDATE_ANNOUNCED_KEY, String(code)); } catch (e) {}
+  }
+  function updateSnoozeInfo() {
+    try { return JSON.parse(localStorage.getItem(UPDATE_SNOOZE_KEY) || 'null'); } catch (e) { return null; }
+  }
+  function updateInfoText() {
+    if (!IS_LOCAL_APP) return '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。';
+    const s = updateState || {};
+    if (+s.pendingContentVersionCode > +s.activeContentVersionCode) {
+      return '新内容 ' + (s.pendingContentVersion || '') + ' 已下载，重启后生效。';
+    }
+    return '内容自动更新，启动时后台检查；只有 App 壳更新才需要安装新版。当前 App '
+      + (s.appVersionName || '') + ' · 内容 ' + (s.activeContentVersion || '');
+  }
+  function refreshUpdateUi() {
+    const btn = $('#btnForceUpdate');
+    const info = $('#updateInfo');
+    if (info) info.textContent = updateInfoText();
+    if (btn && IS_LOCAL_APP) {
+      btn.disabled = updateChecking;
+      btn.textContent = updateChecking ? '正在检查更新…' : '检查更新';
+    }
+  }
+  function initUpdateBridge() {
+    if (!updateNativeAvailable()) return;
+    try { updateState = JSON.parse(window.CuotiNative.getUpdateState() || '{}') || {}; }
+    catch (e) { updateState = {}; }
+    const active = +updateState.activeContentVersionCode || 0;
+    if (!updateAnnouncedContent() && active) setUpdateAnnouncedContent(active);
+    updateChecking = !!updateState.checking;
+    refreshUpdateUi();
+  }
+  function checkUpdates(manual) {
+    if (!updateNativeAvailable()) return false;
+    if (updateChecking) return false;
+    updateChecking = true;
+    refreshUpdateUi();
+    clearTimeout(updateCheckTimer);
+    updateCheckTimer = setTimeout(() => {
+      updateChecking = false;
+      refreshUpdateUi();
+      if (manual) toast('检查更新超时，请稍后再试');
+    }, 90000);
+    try { window.CuotiNative.checkForUpdates(!!manual); }
+    catch (e) {
+      updateChecking = false;
+      refreshUpdateUi();
+      if (manual) toast('无法检查更新');
+      return false;
+    }
+    return true;
+  }
+  function startUpdater() {
+    if (!IS_LOCAL_APP || !updateNativeAvailable()) return;
+    maybeAnnounceActiveContent();
+    checkUpdates(false);
+  }
+  function closeUpdateDialog() {
+    const d = updateDialog;
+    updateDialog = null;
+    if (d && d.mask && d.mask.parentNode) d.mask.parentNode.removeChild(d.mask);
+  }
+  function showUpdateDialog(opts) {
+    closeUpdateDialog();
+    const mask = document.createElement('div');
+    mask.id = 'update-mask';
+    mask.className = 'update-mask';
+    mask.dataset.required = opts.required ? '1' : '0';
+    const notes = (Array.isArray(opts.notes) ? opts.notes : [])
+      .map(x => String(x == null ? '' : x).trim()).filter(Boolean).slice(0, 12);
+    const notesHtml = notes.length
+      ? '<ul class="update-notes">' + notes.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul>'
+      : '<div class="update-empty">内容已更新，可以继续使用。</div>';
+    mask.innerHTML = `<div class="update-card" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
+      <div class="update-kicker">${esc(opts.kicker || '题脉更新')}</div>
+      <h3 id="updateTitle">${esc(opts.title || '')}</h3>
+      ${opts.subtitle ? `<div class="update-sub">${esc(opts.subtitle)}</div>` : ''}
+      ${notesHtml}
+      ${opts.meta ? `<div class="update-meta">${esc(opts.meta)}</div>` : ''}
+      <div class="update-actions">
+        <button class="btn primary block" id="updatePrimary">${esc(opts.primaryLabel || '知道了')}</button>
+        ${opts.secondaryLabel ? `<button class="btn ghost block" id="updateSecondary">${esc(opts.secondaryLabel)}</button>` : ''}
+      </div>
+      ${opts.required ? '' : '<button class="update-x" aria-label="关闭" id="updateClose">✕</button>'}
+    </div>`;
+    document.body.appendChild(mask);
+    updateDialog = { mask, opts };
+    const primary = mask.querySelector('#updatePrimary');
+    const secondary = mask.querySelector('#updateSecondary');
+    const close = mask.querySelector('#updateClose');
+    if (primary) primary.addEventListener('click', () => { if (opts.onPrimary) opts.onPrimary(); });
+    if (secondary) secondary.addEventListener('click', () => { if (opts.onSecondary) opts.onSecondary(); });
+    if (close) close.addEventListener('click', () => {
+      if (opts.onSecondary) opts.onSecondary(); else closeUpdateDialog();
+    });
+    mask.addEventListener('click', e => {
+      if (e.target !== mask) return;
+      if (opts.required) return;
+      if (opts.onSecondary) opts.onSecondary(); else closeUpdateDialog();
+    });
+  }
+  function showAppUpdate(app, manual) {
+    const required = !!app.required;
+    if (!required) {
+      const snooze = updateSnoozeInfo();
+      if (!manual && snooze && +snooze.code === +app.versionCode && Date.now() < +snooze.until) return false;
+    }
+    if (updateDialog) return true;
+    const notes = Array.isArray(app.notes) ? app.notes : [];
+    const size = Number(app.size) || 0;
+    const subtitle = required
+      ? '当前版本过旧，需要更新后才能继续使用。'
+      : (size > 0 ? '安装包约 ' + Math.max(1, Math.round(size / 1048576)) + ' MB，下载完成后会自动打开系统安装器。' : '下载完成后会自动打开系统安装器。');
+    showUpdateDialog({
+      kicker: required ? '必须更新' : '发现新版本',
+      title: '题脉 ' + (app.versionName || '') + ' 已发布',
+      subtitle,
+      notes,
+      meta: '当前版本 ' + ((updateState && updateState.appVersionName) || ''),
+      primaryLabel: '立即更新',
+      secondaryLabel: required ? '' : '稍后再说',
+      required,
+      onPrimary: () => {
+        closeUpdateDialog();
+        try { window.CuotiNative.downloadAppUpdate(); } catch (e) { toast('无法开始下载，请稍后重试'); }
+      },
+      onSecondary: () => {
+        try {
+          localStorage.setItem(UPDATE_SNOOZE_KEY, JSON.stringify({ code: app.versionCode, until: Date.now() + 24 * 3600 * 1000 }));
+        } catch (e) {}
+        closeUpdateDialog();
+      }
+    });
+    return true;
+  }
+  function showContentUpdate(info) {
+    const ready = !!info.ready;
+    const code = +info.code || 0;
+    const notes = Array.isArray(info.notes) ? info.notes : [];
+    showUpdateDialog({
+      kicker: '内容更新',
+      title: ready ? '新内容已下载' : '内容已更新',
+      subtitle: ready ? '题库、课件或音频已更新，下次启动生效；也可以现在立即重启。' : ('已更新到 ' + (info.version || '')),
+      notes,
+      meta: '内容版本 ' + (info.version || ''),
+      primaryLabel: ready ? '立即重启' : '知道了',
+      secondaryLabel: ready ? '稍后再说' : '',
+      required: false,
+      onPrimary: () => {
+        setUpdateAnnouncedContent(code);
+        closeUpdateDialog();
+        if (ready) {
+          setTimeout(() => {
+            try { window.CuotiNative.reloadForContentUpdate(); }
+            catch (e) { location.reload(); }
+          }, 120);
+        }
+      },
+      onSecondary: () => {
+        setUpdateAnnouncedContent(code);
+        closeUpdateDialog();
+      }
+    });
+  }
+  function maybeAnnounceActiveContent() {
+    if (!IS_LOCAL_APP || !updateState) return;
+    if (!updateState.activeContentFromOta) return;
+    const active = +updateState.activeContentVersionCode || 0;
+    if (active && active > updateAnnouncedContent()) {
+      updateShownContent['a' + active] = true;
+      showContentUpdate({
+        code: active,
+        version: updateState.activeContentVersion || String(active),
+        notes: updateState.activeContentNotes || [],
+        ready: false
+      });
+    }
+  }
+  function onUpdateEvent(ev) {
+    if (!ev || !ev.type) return;
+    if (ev.type === 'check-start') {
+      updateChecking = true;
+      refreshUpdateUi();
+      return;
+    }
+    if (ev.type === 'download-start') {
+      toast('开始下载新版安装包…');
+      return;
+    }
+    if (ev.type === 'download-complete') {
+      toast('下载完成，正在打开系统安装器');
+      return;
+    }
+    if (ev.type === 'download-error') {
+      toast(ev.message || '下载失败，请稍后重试');
+      return;
+    }
+    if (ev.type !== 'check-result') return;
+    clearTimeout(updateCheckTimer);
+    updateCheckTimer = null;
+    updateChecking = false;
+    if (ev.content) {
+      updateState = updateState || {};
+      updateState.activeContentVersionCode = ev.content.activeVersionCode;
+      updateState.activeContentVersion = ev.content.activeVersion;
+      updateState.activeContentNotes = ev.content.activeNotes || [];
+      updateState.pendingContentVersionCode = ev.content.pendingVersionCode;
+      updateState.pendingContentVersion = ev.content.pendingVersion || '';
+      updateState.pendingContentNotes = ev.content.pendingNotes || [];
+      updateState.activeContentFromOta = !!ev.content.activeFromOta;
+    }
+    refreshUpdateUi();
+    if (ev.error) {
+      if (ev.manual) toast(ev.error);
+      return;
+    }
+    if (ev.appUpdate && showAppUpdate(ev.appUpdate, !!ev.manual)) return;
+    const c = ev.content || {};
+    const pending = +c.pendingVersionCode || 0;
+    const active = +c.activeVersionCode || 0;
+    if (pending > active) {
+      if (!updateShownContent['p' + pending] && pending > updateAnnouncedContent()) {
+        updateShownContent['p' + pending] = true;
+        showContentUpdate({
+          code: pending,
+          version: c.pendingVersion || String(pending),
+          notes: c.pendingNotes || [],
+          ready: true
+        });
+        return;
+      }
+    } else if (active && active > updateAnnouncedContent() && c.activeFromOta) {
+      if (!updateShownContent['a' + active]) {
+        updateShownContent['a' + active] = true;
+        showContentUpdate({
+          code: active,
+          version: c.activeVersion || String(active),
+          notes: c.activeNotes || [],
+          ready: false
+        });
+        return;
+      }
+    }
+    if (ev.manual) {
+      if (pending > active) toast('新内容已下载，重启后生效');
+      else toast('已是最新版本');
+    }
+  }
+  window.CuotiUpdate = { onEvent: onUpdateEvent };
 
   /* ---------- 隐私同意、协议查看 ---------- */
   function consentInfo() {
@@ -560,7 +827,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     cb.addEventListener('change', () => { ok.disabled = !cb.checked; });
     ok.addEventListener('click', () => {
       if (!cb.checked) return;
-      saveConsent(); mask.remove(); nav('home'); reportUsage('open');
+      saveConsent(); mask.remove(); nav('home'); reportUsage('open'); startUpdater();
     });
     mask.querySelector('#consent-refuse').addEventListener('click', () => {
       if (window.CuotiNative && typeof window.CuotiNative.exitApp === 'function') {
@@ -3608,12 +3875,12 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       </div>`;
     });
     html += `</div>
-      <div class="section-title"><h2>更新</h2><span>${IS_LOCAL_APP ? '内置题库 · 离线可用' : '内容自动更新，不用重装'}</span></div>
+      <div class="section-title"><h2>更新</h2><span>${IS_LOCAL_APP ? '云端内容自动更新' : '内容自动更新，不用重装'}</span></div>
       <div class="card" style="padding:13px 15px 14px">
-        <button class="btn primary block" id="btnForceUpdate">${IS_LOCAL_APP ? '重新加载页面' : '检查更新 / 强制刷新'}</button>
-        <div class="small muted" style="margin-top:8px">${IS_LOCAL_APP
-          ? '网页、题库、课件已经打包在本机 APK 中，启动不依赖网络；只有 AI 讲解和拍照批改需要联网。要更新内置内容，安装新版 APK 即可。当前内置版本：v66'
-          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v63'}</div>
+        <button class="btn primary block" id="btnForceUpdate"${IS_LOCAL_APP && updateChecking ? ' disabled' : ''}>${IS_LOCAL_APP ? (updateChecking ? '正在检查更新…' : '检查更新') : '检查更新 / 强制刷新'}</button>
+        <div class="small muted" style="margin-top:8px" id="updateInfo">${IS_LOCAL_APP
+          ? '内容自动更新，启动时后台检查；只有 App 壳更新才需要安装新版。'
+          : '点一下会清掉缓存、重新加载最新版；题库、讲解都会自动更新，只有图标/权限这类壳的变化才需重装 APK。当前网页版本：v67'}</div>
         ${IS_LOCAL_APP ? '' : '<button class="btn ghost block" id="btn-install" style="margin-top:8px">安装到手机（像 App 一样全屏）</button>'}
         <button class="btn ghost block" id="btn-ai-settings" style="margin-top:8px">AI 模型设置</button>
       </div>
@@ -3628,6 +3895,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
       <div style="margin:16px 0 8px"><button class="btn ghost block" id="btn-clear">清空我的记录</button></div>
       <div style="margin:8px 0 8px"><button class="btn ghost block" id="btn-clear-all">清除全部本地数据</button></div>`;
     main.innerHTML = html;
+    refreshUpdateUi();
     main.querySelectorAll('[data-cid]').forEach(b => b.addEventListener('click', () => showConcept(b.dataset.cid)));
     const dsUse = $('#ds-use'), dsKey = $('#ds-key'), dsSave = $('#ds-save'), dsModel = $('#ds-model');
     if (dsUse) dsUse.addEventListener('change', () => {
@@ -3688,7 +3956,13 @@ const $ = (sel, root) => (root || document).querySelector(sel);
           toast('已打开 AI 模型设置');
           return;
         }
-        clickTimer = setTimeout(() => { const n = clickCount; clickCount = 0; if (n < 8) forceUpdate(); }, 420);
+        clickTimer = setTimeout(() => {
+          const n = clickCount;
+          clickCount = 0;
+          if (n >= 8) return;
+          if (IS_LOCAL_APP && updateNativeAvailable()) checkUpdates(true);
+          else forceUpdate();
+        }, 420);
       });
     }
     const aiBtn = $('#btn-ai-settings');
@@ -3713,6 +3987,13 @@ const $ = (sel, root) => (root || document).querySelector(sel);
   }
 
   function handleAppBack() {
+    if (updateDialog) {
+      if (updateDialog.opts && updateDialog.opts.required) return true;
+      const sec = updateDialog.mask.querySelector('#updateSecondary');
+      const close = updateDialog.mask.querySelector('#updateClose');
+      if (sec) sec.click(); else if (close) close.click(); else closeUpdateDialog();
+      return true;
+    }
     const legal = document.querySelector('.legal-mask');
     if (legal) {
       const c = legal.querySelector('[data-close-legal]');
@@ -3741,7 +4022,8 @@ const $ = (sel, root) => (root || document).querySelector(sel);
     const t = e.target && e.target.closest ? e.target.closest('[data-legal]') : null;
     if (t) { e.preventDefault(); openLegalDoc(t.getAttribute('data-legal')); }
   });
-  if (hasConsent()) { nav('home'); reportUsage('open'); } else showConsent();
+  initUpdateBridge();
+  if (hasConsent()) { nav('home'); reportUsage('open'); startUpdater(); } else showConsent();
 
   // 清掉 Netlify 免费版注入的徽标 iframe（会挡住底部导航）
   function killHud() {

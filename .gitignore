@@ -4,6 +4,7 @@ netlify/functions/node_modules/
 android/.gradle/
 android/app/build/
 android/local.properties
+downloads/
 *.apk
 *.p12
 *.keystore

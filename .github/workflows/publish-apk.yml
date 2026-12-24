@@ -1,6 +1,21 @@
-name: Publish 1.9.11 APK
+name: Publish APK Release
 on:
   workflow_dispatch:
+    inputs:
+      run_id:
+        description: CI build run id that contains cuoti-apks
+        required: true
+      version:
+        description: Version name, e.g. 1.9.12
+        required: true
+      title:
+        description: Release title
+        required: false
+        default: ""
+      notes:
+        description: Release notes
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -11,24 +26,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Download 1.9.11 build artifact
+      - name: Download build artifact
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh run download 51595171819 -R "${{ github.repository }}" -n cuoti-apks -D /tmp/apk
+          gh run download "${{ inputs.run_id }}" -R "${{ github.repository }}" -n cuoti-apks -D /tmp/apk
           find /tmp/apk -name '*.apk' -ls
-      - name: Create / update GitHub release
+      - name: Create or update GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          RELEASE_TITLE: ${{ inputs.title }}
+          RELEASE_NOTES: ${{ inputs.notes }}
         run: |
           set -euo pipefail
           MINE=$(find /tmp/apk -name 'app-mine-release.apk' | head -1)
           FREE=$(find /tmp/apk -name 'app-free-release.apk' | head -1)
           test -n "$MINE"
-          if gh release view v1.9.11 -R "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload v1.9.11 "$MINE#timai-1.9.11.apk" "$FREE#timai-free-1.9.11.apk" -R "${{ github.repository }}" --clobber
+          test -n "$FREE"
+          TAG="v${VERSION}"
+          TITLE="${RELEASE_TITLE:-题脉 ${VERSION}}"
+          NOTES="${RELEASE_NOTES:-题脉 ${VERSION} 正式版。}"
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$MINE" "$FREE" -R "${{ github.repository }}" --clobber
+            gh release edit "$TAG" -R "${{ github.repository }}" --title "$TITLE" --notes "$NOTES"
           else
-            gh release create v1.9.11 "$MINE#timai-1.9.11.apk" "$FREE#timai-free-1.9.11.apk" -R "${{ github.repository }}" --title "题脉 1.9.11 · 分式方程 + 分式方程的应用" --notes "新增 8a_211 分式方程、8a_212 分式方程的应用；两节课件、随堂练、离线音频和 6 道题。" --latest
+            gh release create "$TAG" "$MINE" "$FREE" -R "${{ github.repository }}" --title "$TITLE" --notes "$NOTES" --latest
           fi
-          gh release view v1.9.11 -R "${{ github.repository }}" --json assets,url --jq '{url,assets:[.assets[]|{name,size,url}]}'
+          gh release view "$TAG" -R "${{ github.repository }}" --json assets,url --jq '{url,assets:[.assets[]|{name,size,url}]}'

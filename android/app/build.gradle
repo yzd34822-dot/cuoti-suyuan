@@ -3,6 +3,10 @@ plugins {
 }
 
 def dsKey = System.getenv("CUOTI_DS_KEY") ?: ""
+def otaManifestFile = rootProject.file("../ota/manifest.json")
+def otaManifest = otaManifestFile.exists() ? new groovy.json.JsonSlurper().parse(otaManifestFile) : [:]
+def otaCode = (otaManifest.contentVersionCode ?: 0) as int
+def otaVersion = (otaManifest.contentVersion ?: "0").toString().replace("\\", "\\\\").replace('"', '\\"')
 
 android {
     namespace 'com.cuoti.suyuan'
@@ -11,8 +15,10 @@ android {
     defaultConfig {
         minSdk 23
         targetSdk 35
-        versionCode 21
-        versionName "1.9.11"
+        versionCode 22
+        versionName "1.9.12"
+        buildConfigField "int", "CONTENT_VERSION_CODE", "${otaCode}"
+        buildConfigField "String", "CONTENT_VERSION", "\"${otaVersion}\""
     }
 
     flavorDimensions "dist"
