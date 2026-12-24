@@ -283,7 +283,7 @@ public class UpdateManager {
                 c.setRequestProperty("User-Agent", "CuotiApp/" + appVersionName);
                 int code = c.getResponseCode();
                 if (code != 200) {
-                    Exception e = new IOException("manifest http " + code);
+                    IOException e = new IOException("manifest http " + code);
                     if (code == 429 || code >= 500) last = e; else throw e;
                     if (attempt == 0) { SystemClock.sleep(350); continue; }
                     throw e;
