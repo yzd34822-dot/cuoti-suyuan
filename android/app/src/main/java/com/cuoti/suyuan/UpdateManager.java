@@ -49,7 +49,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public class UpdateManager {
     private static final String TAG = "CuotiUpdate";
-    public static final String MANIFEST_URL = "https://cuoti-suyuan.netlify.app/ota/manifest.json";
+    public static final String MANIFEST_URL = "https://ota--cuoti-suyuan.netlify.app/ota/manifest.json";
     private static final String PREF = "cuoti_ota";
     private static final int CONTENT_THREADS = 5;
     private static final int CONNECT_TIMEOUT_MS = 10000;

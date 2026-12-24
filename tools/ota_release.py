@@ -25,7 +25,7 @@ AUDIO = ROOT / "android" / "app" / "src" / "mine" / "assets" / "www" / "audio"
 OTA = ROOT / "ota"
 MANIFEST = OTA / "manifest.json"
 FILES_DIR = OTA / "files"
-SITE = "https://cuoti-suyuan.netlify.app"
+SITE = "https://ota--cuoti-suyuan.netlify.app"
 REPO = "https://github.com/yzd34822-dot/cuoti-suyuan"
 CORE = [
     "data.js", "bank_extra.js", "labs.js", "lecture_meta.js",
