@@ -30,6 +30,10 @@
     if (/有理数|绝对值|相反数|实数/.test(n)) return { kind: 'numberline', mode: 'basic', badge: '2D', hint: '拖动数字，看相反数、绝对值怎么变' };
     if (/一元一次方程|等式性质|去分母/.test(n)) return { kind: 'equation', badge: '2D', hint: '点按钮给两边同时做运算，像天平一样' };
     if (/平方差|完全平方|多项式乘以多项式|单项式乘以|乘法分配律|十字相乘/.test(n)) return { kind: 'algebra', badge: '2D', hint: '拖动 a、b，看面积模型与公式' };
+    if (/分式方程的应用/.test(n)) return { kind: 'algebra', mode: 'frac_app', badge: '2D', hint: '拖动乙车速度，看时间差什么时候等于 20 分钟' };
+    if (/分式方程/.test(n)) return { kind: 'algebra', mode: 'frac_eq', badge: '2D', hint: '拖动 a，看解什么时候变成增根' };
+    if (/分式的加减法/.test(n)) return { kind: 'algebra', mode: 'frac_add', badge: '2D', hint: '拖动分子，看异分母怎样通分相加' };
+    if (/分式的乘除法/.test(n)) return { kind: 'algebra', mode: 'frac_muldiv', badge: '2D', hint: '拖动分子分母，看相乘、约分和取倒数' };
     if (/分式/.test(n)) return { kind: 'algebra', mode: 'fraction', badge: '2D', hint: '拖动 k，看分子分母同乘同一个整式（k ≠ 0）' };
     if (/合并同类项/.test(n)) return { kind: 'algebra', mode: 'like', badge: '2D', hint: '拖动系数，看同类项怎么合并' };
     if (/二次根式/.test(n)) return { kind: 'radical', badge: '2D', hint: '拖动数字，看根号化简' };
@@ -708,9 +712,23 @@
   function algebra(c, host, inf) {
     const name = c.name || '';
     let mode = inf && inf.mode ? inf.mode : (/平方差/.test(name) ? 'diff' : (/完全平方/.test(name) ? 'square' : (/十字相乘/.test(name) ? 'cross' : (/多项式乘以多项式|乘法分配律|单项式乘以/.test(name) ? 'rect' : 'like'))));
-    if (/分式/.test(name)) mode = 'fraction';
+    if (/分式方程的应用/.test(name)) mode = 'frac_app';
+    else if (/分式方程/.test(name)) mode = 'frac_eq';
+    else if (/分式的加减法/.test(name)) mode = 'frac_add';
+    else if (/分式的乘除法/.test(name)) mode = 'frac_muldiv';
+    else if (/分式/.test(name)) mode = 'fraction';
     const p = panel(host, 300);
     let a = 3, b = 2, cN = 4, dN = 3, pp = 2, qq = -3;
+    const fracText = (ctx, cx, cy, num, den, color, width) => {
+      const w = width || 46;
+      ctx.save();
+      ctx.fillStyle = color || '#1e2330'; ctx.font = '18px -apple-system,sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(num, cx, cy - 12);
+      ctx.strokeStyle = color || '#1e2330'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(cx - w, cy); ctx.lineTo(cx + w, cy); ctx.stroke();
+      ctx.fillStyle = color || '#1e2330'; ctx.fillText(den, cx, cy + 25);
+      ctx.restore();
+    };
 
     if (mode === 'diff' || mode === 'square') {
       slider(p.controls, 'a', 1, 6, 0.5, a, v => { a = v; draw(); });
@@ -726,6 +744,20 @@
     } else if (mode === 'fraction') {
       slider(p.controls, '分子系数 a', 1, 6, 1, a, v => { a = v; draw(); });
       slider(p.controls, '分子分母同乘整式 k', 1, 5, 1, b, v => { b = v; draw(); });
+    } else if (mode === 'frac_eq') {
+      a = 0;
+      slider(p.controls, '参数 a', -6, 6, 1, a, v => { a = v; draw(); });
+    } else if (mode === 'frac_app') {
+      a = 60;
+      slider(p.controls, '乙车速度 v (km/h)', 30, 90, 5, a, v => { a = v; draw(); });
+    } else if (mode === 'frac_add') {
+      a = 2; b = 3;
+      slider(p.controls, '分子 a', 1, 5, 1, a, v => { a = v; draw(); });
+      slider(p.controls, '分子 b', 1, 5, 1, b, v => { b = v; draw(); });
+    } else if (mode === 'frac_muldiv') {
+      a = 2; b = 3;
+      slider(p.controls, '分子 a', 1, 6, 1, a, v => { a = v; draw(); });
+      slider(p.controls, '分母 b', 1, 6, 1, b, v => { b = v; draw(); });
     } else {
       slider(p.controls, 'x 的个数 a', 1, 6, 1, a, v => { a = v; draw(); });
       slider(p.controls, 'x 的个数 b', 1, 6, 1, b, v => { b = v; draw(); });
@@ -791,6 +823,83 @@
         ctx.fillText(`交叉相乘：x·${qq} + x·${pp} = (${pp + qq})x`, W / 2, H / 2 + 62);
         ctx.textAlign = 'start';
         p.readout.innerHTML = `常数项 ${pp} × ${qq} = ${pp * qq}，一次项系数 ${pp} + ${qq} = ${pp + qq} → 因式分解为 (x + ${pp})(x + ${qq})`;
+      } else if (mode === 'frac_eq') {
+        const sol = (a + 6) / 2;
+        const valid = Math.abs(sol - 2) > 1e-9;
+        const aText = a === 0 ? '' : (a > 0 ? ` + ${a}` : ` − ${Math.abs(a)}`);
+        const num = 'x' + aText;
+        ctx.textAlign = 'center';
+        fracText(ctx, W / 2 - 58, 80, num, 'x − 2', '#1e2330', 42);
+        ctx.fillStyle = '#1e2330'; ctx.font = '22px -apple-system,sans-serif';
+        ctx.fillText('= 3', W / 2 + 22, 88);
+        ctx.font = '13px -apple-system,sans-serif'; ctx.fillStyle = '#5b5344';
+        ctx.fillText(`去分母：${num} = 3(x − 2)`, W / 2, 142);
+        ctx.fillText(`解得：x = ${fmt(sol, 1)}`, W / 2, 166);
+        const left = 40, right = W - 40, y = H - 82, X = v => left + (v / 6) * (right - left);
+        ctx.strokeStyle = '#8f8470'; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
+        ctx.font = '11px -apple-system,sans-serif'; ctx.fillStyle = '#5b5344';
+        for (let i = 0; i <= 6; i++) { const px = X(i); ctx.beginPath(); ctx.moveTo(px, y - 4); ctx.lineTo(px, y + 4); ctx.stroke(); ctx.fillText(String(i), px, y + 20); }
+        ctx.strokeStyle = '#c4452e'; ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(X(2), y - 26); ctx.lineTo(X(2), y + 8); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = '#c4452e'; ctx.font = '11px -apple-system,sans-serif'; ctx.fillText('x = 2 时分母为 0', X(2), y - 34);
+        ctx.beginPath(); ctx.arc(X(sol), y, 6, 0, Math.PI * 2); ctx.fillStyle = valid ? '#0f6e64' : '#c4452e'; ctx.fill();
+        ctx.font = '13px -apple-system,sans-serif'; ctx.fillStyle = valid ? '#0f6e64' : '#c4452e';
+        ctx.fillText(valid ? `检验：x − 2 = ${fmt(sol - 2, 1)} ≠ 0，是原方程的解` : '检验：x − 2 = 0，是增根，必须舍去', W / 2, H - 16);
+        ctx.textAlign = 'start';
+        p.readout.innerHTML = `方程 <b>(${num})/(x − 2) = 3</b>：去分母得 ${num} = 3(x − 2)，解得 x = ${fmt(sol, 1)}。${valid ? '代入原方程，分母 x − 2 ≠ 0，所以是原方程的解。' : '这个 x 使原方程分母为 0，是增根，原方程无解。'}增根是去分母后整式方程的根，不是原分式方程的根。`;
+      } else if (mode === 'frac_app') {
+        const v = a, bTime = 120 / v, aTime = 120 / (1.2 * v);
+        const diff = (bTime - aTime) * 60;
+        const maxMin = Math.max(bTime, aTime) * 60 * 1.06;
+        ctx.textAlign = 'center'; ctx.font = '13px -apple-system,sans-serif'; ctx.fillStyle = '#1e2330';
+        ctx.fillText('A 地 → B 地：120 km　甲车速度是乙车的 1.2 倍', W / 2, 25);
+        const x0 = 72, x1 = W - 28, X = minutes => x0 + (minutes / maxMin) * (x1 - x0);
+        const rows = [['乙车', bTime * 60, '#0f6e64', 72], ['甲车', aTime * 60, '#c4452e', 128]];
+        rows.forEach(([label, minutes, color, yy]) => {
+          ctx.fillStyle = '#5b5344'; ctx.font = '12px -apple-system,sans-serif'; ctx.textAlign = 'left';
+          ctx.fillText(label, 16, yy + 8);
+          ctx.fillStyle = color; roundRect(ctx, x0, yy - 10, Math.max(4, X(minutes) - x0), 20, 6); ctx.fill();
+          ctx.fillStyle = '#1e2330'; ctx.font = '12px -apple-system,sans-serif'; ctx.textAlign = 'left';
+          ctx.fillText(`${fmt(minutes, 0)} 分钟`, Math.min(X(minutes) + 7, W - 62), yy + 4);
+        });
+        ctx.textAlign = 'center'; ctx.font = '14px -apple-system,sans-serif'; ctx.fillStyle = Math.abs(diff - 20) < 0.01 ? '#0f6e64' : '#c4452e';
+        ctx.fillText(`时间差：${fmt(diff, 1)} 分钟${Math.abs(diff - 20) < 0.01 ? ' · 正好 20 分钟 ✓' : '（要求 20 分钟）'}`, W / 2, 186);
+        ctx.fillStyle = '#5b5344'; ctx.font = '13px -apple-system,sans-serif';
+        ctx.fillText('列方程：120/v − 120/(1.2v) = 20/60', W / 2, 218);
+        ctx.font = '12px -apple-system,sans-serif';
+        ctx.fillText('乙车用时 − 甲车用时 = 20 分钟', W / 2, 242);
+        ctx.textAlign = 'start';
+        p.readout.innerHTML = `乙车 v = ${v} km/h，甲车 1.2v = ${fmt(v * 1.2, 0)} km/h。乙车用时 120/v = ${fmt(bTime * 60, 0)} 分钟，甲车用时 120/(1.2v) = ${fmt(aTime * 60, 0)} 分钟，相差 <b>${fmt(diff, 1)} 分钟</b>。${Math.abs(diff - 20) < 0.01 ? '正好等于 20 分钟，所以 v = 60 km/h 是方程的解。' : '要让时间差等于 20 分钟，继续拖动 v，目标是 v = 60 km/h。'}解分式方程后要检验分母不为 0，并检查速度是否符合题意。`;
+      } else if (mode === 'frac_add') {
+        ctx.textAlign = 'center';
+        fracText(ctx, W / 2 - 78, 78, String(a), 'x', '#1e2330', 32);
+        ctx.fillStyle = '#1e2330'; ctx.font = '22px -apple-system,sans-serif';
+        ctx.fillText('+', W / 2, 86);
+        fracText(ctx, W / 2 + 78, 78, String(b), 'x + 1', '#1e2330', 38);
+        ctx.fillStyle = '#c4452e'; ctx.font = '16px -apple-system,sans-serif';
+        ctx.fillText(`= [${a}(x + 1) + ${b}x] / [x(x + 1)]`, W / 2, 158);
+        ctx.fillText(`= [${a + b}x + ${a}] / [x(x + 1)]`, W / 2, 190);
+        ctx.fillStyle = '#0f6e64'; ctx.font = '12px -apple-system,sans-serif';
+        ctx.fillText('最简公分母：x(x + 1)　（x ≠ 0，x ≠ −1）', W / 2, 230);
+        ctx.textAlign = 'start';
+        p.readout.innerHTML = `异分母分式相加，先通分：最简公分母是 x(x + 1)。<b>${a}/x + ${b}/(x + 1) = (${a + b}x + ${a})/[x(x + 1)]</b>。分子相加时不要漏乘：第一项乘 (x + 1)，第二项乘 x；最后看分子能否因式分解再约分。`;
+      } else if (mode === 'frac_muldiv') {
+        ctx.textAlign = 'center';
+        fracText(ctx, W / 2 - 108, 70, String(a), 'x', '#1e2330', 24);
+        ctx.fillStyle = '#1e2330'; ctx.font = '20px -apple-system,sans-serif'; ctx.fillText('×', W / 2 - 66, 78);
+        fracText(ctx, W / 2 - 24, 70, 'x', String(b), '#1e2330', 24);
+        ctx.fillText('=', W / 2 + 22, 78);
+        fracText(ctx, W / 2 + 74, 70, String(a), String(b), '#c4452e', 24);
+        ctx.fillStyle = '#0f6e64'; ctx.font = '12px -apple-system,sans-serif'; ctx.fillText('分子乘分子，分母乘分母；约去 x', W / 2, 118);
+        fracText(ctx, W / 2 - 108, 174, String(a), 'x', '#1e2330', 24);
+        ctx.fillStyle = '#1e2330'; ctx.font = '20px -apple-system,sans-serif'; ctx.fillText('÷', W / 2 - 66, 182);
+        fracText(ctx, W / 2 - 24, 174, String(b), 'x', '#1e2330', 24);
+        ctx.fillText('=', W / 2 + 22, 182);
+        fracText(ctx, W / 2 + 74, 174, String(a), String(b), '#c4452e', 24);
+        ctx.fillStyle = '#5b5344'; ctx.font = '12px -apple-system,sans-serif'; ctx.fillText('除以一个分式 = 乘它的倒数；再约分', W / 2, 224);
+        ctx.textAlign = 'start';
+        p.readout.innerHTML = `分式乘法：<b>(${a}/x) × (x/${b}) = ${a}/${b}</b>；分式除法：<b>(${a}/x) ÷ (${b}/x) = (${a}/x) × (x/${b}) = ${a}/${b}</b>。分子分母分别相乘，能约分的先约分；除以一个分式，等于乘它的倒数。`;
       } else if (mode === 'fraction') {
         ctx.textAlign = 'center';
         const frac = (cx, num, den, col) => {
