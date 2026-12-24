@@ -74,3 +74,10 @@ jobs:
           path: |
             android/app/build/outputs/apk/free/release/app-free-release.apk
             android/app/build/outputs/apk/mine/release/app-mine-release.apk
+      - name: Upload APK to temp.sh (fast download mirror)
+        run: |
+          set -euo pipefail
+          APK=android/app/build/outputs/apk/mine/release/app-mine-release.apk
+          URL=$(curl -sS --max-time 900 -F "file=@${APK}" https://temp.sh/upload)
+          echo "TEMP_APK_URL=${URL}"
+          echo "${URL}" > /tmp/temp_apk_url.txt
